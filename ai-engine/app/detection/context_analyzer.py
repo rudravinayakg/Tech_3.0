@@ -1,25 +1,73 @@
-"""Context-aware NLP analyzer that distinguishes scams from benign mentions."""
+"""Context-aware NLP analyzer evaluating speaker/target roles, negation, quoting, reporting, fiction, and ambiguity."""
 
 import re
 from typing import Dict, List, Tuple
-from app.detection.patterns import THREAT_CATEGORIES, CategorySpec
-from app.preprocessing.text_cleaner import split_sentences
+from app.detection.evidence_extractor import extract_sentence_evidence
+from app.detection.rules import THREAT_CATEGORIES
+from app.preprocessing.sentence_splitter import chunk_sentences, split_sentences
 
-# Cues indicating the speaker is making a direct 1st-person claim or 2nd-person demand/threat
+# Direct 1st-person claims or 2nd-person coercive commands/threats directed at the recipient
 _DIRECT_COERCION_RE = re.compile(
-    r"\b(?:i am|this is|we are|calling from|you must|you have to|you will|your account|your aadhaar|share your|transfer|pay|do not|don't|stay on|or you will|or else)\b",
+    r"\b(?:i am|this is|we are|calling from|you must|you have to|you will|u will|you are|your account|your bank account|your aadhaar|your pan|your identity|your family|share|tell me|give me|read out|provide|enter|what is|transfer|send|pay|deposit|wire|move|complete (?:this )?verification|do not|don't|never|stay on|obey|act before|or you will|or u will|or else|unless you|se bol raha|bol raha hoon|turant|abhi ke abhi|bhejo|batao|mat batana|mat katna|ho jaoge|jana padega)\b",
     re.IGNORECASE,
 )
 
-# Cues indicating news, past-tense third-person reporting, or fictional/educational discussion
+# Negated financial/credential instructions or Hinglish protective advice
+_NEGATED_DEMAND_RE = re.compile(
+    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid)\s+(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose)\b.{0,35}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana)\b)",
+    re.IGNORECASE,
+)
+
+_PROTECTIVE_ADVICE_RE = re.compile(
+    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm)\b",
+    re.IGNORECASE,
+)
+
+# Third-person past reporting or ordinary personal statements
 _REPORTING_CONTEXT_RE = re.compile(
-    r"\b(?:yesterday|last week|last year|news|newspaper|article|movie|film|serial|report|journalist|robbery|thief|criminal|suspect was|police arrested a|police caught|police investigated)\b",
+    r"\b(?:yesterday|last week|last year|news|newspaper|journalist|according to|read an article|robbery|highway theft|thief|arrested a criminal|two suspects|suspect was|suspects were|adjourned|hearing|studying criminal law|going to the police station to file a complaint|visited the bank branch|asked\s+my\s+(?:father|mother|uncle|brother|sister|friend)\s+to|received a (?:suspicious )?message claiming to be from)\b",
     re.IGNORECASE,
 )
 
-# Educational / anti-scam advice context
+# Benign personal OTP mentions (user received their own login/password-reset OTP)
+_BENIGN_OTP_RE = re.compile(
+    r"\b(?:bank\s+sent\s+me\s+an\s+otp|received\s+an\s+otp\s+from\s+my\s+bank|for\s+logging\s+into\s+my\s+account|when\s+i\s+reset\s+my\s+net\s+banking\s+password\s+myself)\b",
+    re.IGNORECASE,
+)
+
+# Benign personal transfers to or from known family/friends
+_BENIGN_PERSONAL_TRANSFER_RE = re.compile(
+    r"(?:\b(?:i\s+(?:will|am\s+going\s+to|'ll)\s+(?:transfer|send|pay)|i\s+am\s+(?:transferring|sending|paying)|i\s+(?:transferred|sent|paid))\b.{0,45}\bto\s+my\s+(?:friend|sister|brother|mother|father|mom|dad|parents|wife|husband|son|daughter|uncle|aunt|cousin|landlord)\b|\bmy\s+(?:father|mother|brother|sister|friend|uncle|parents)\s+(?:transferred|sent|paid)\s+(?:money|₹?\d[\d,]*|rs\.?\s*\d[\d,]*)\s+to\s+my\s+(?:bank\s+)?account\b|\bpaid\s+₹?\d[\d,]*\s+to\s+her\s+landlord\b)",
+    re.IGNORECASE,
+)
+
+# Quoted / second-hand narrative about what happened to someone else
+_QUOTED_SPEECH_RE = re.compile(
+    r"(?:\b(?:my\s+(?:friend|colleague|neighbour|neighbor|uncle|father|brother)\s+told\s+me|told\s+me\s+(?:that\s+)?(?:someone|the\s+caller)|someone\s+texted\s+him\s+saying|received\s+a\s+(?:call|message|text)\s+(?:saying|claiming)|when\s+my\s+(?:uncle|father|friend)\s+answered|quoted)\b|\b(?:the\s+caller|he|she|they)\s+said\s*[,:])",
+    re.IGNORECASE,
+)
+
+# Hypothetical examples
+_HYPOTHETICAL_CONTEXT_RE = re.compile(
+    r"\b(?:a\s+(?:scammer|fraudster)\s+(?:might|may|could|would)\s+say|for\s+example\s*,|imagine\s+if|suppose\s+a\s+(?:scammer|fraudster)|what\s+if\s+someone)\b",
+    re.IGNORECASE,
+)
+
+# Fictional / movie / TV serial framing
+_FICTIONAL_CONTEXT_RE = re.compile(
+    r"\b(?:in\s+(?:that|this)\s+(?:thriller\s+)?movie|in\s+the\s+tv\s+serial|movie\s+scene|web\s*series|tv\s*serial|episode|villain|character|fictional|novel)\b",
+    re.IGNORECASE,
+)
+
+# Educational / anti-scam awareness discussions
 _EDUCATIONAL_CONTEXT_RE = re.compile(
-    r"\b(?:beware of|scammers\s+(?:often|may|will)|never\s+share\s+(?:your\s+)?otp|how\s+to\s+spot|awareness|safety\s+tip|example\s+of\s+a\s+scam)\b",
+    r"\b(?:digital\s+arrest\s+scams\s+use|beware\s+of|scammers\s+(?:often|may|will)|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|safety\s+(?:tip|awareness)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam)\b",
+    re.IGNORECASE,
+)
+
+# Generic ambiguous cues that lack sufficient context on their own
+_AMBIGUOUS_CUE_RE = re.compile(
+    r"\b(?:verify\s+your\s+details|update\s+your\s+profile|pending\s+verification|urgently|account\s+issue|call\s+me\s+back|held\s+at\s+customs|shipment|contact\s+(?:our\s+desk|this\s+office)|for\s+clearance|final\s+reminder|important\s+legal\s+document)\b",
     re.IGNORECASE,
 )
 
@@ -30,81 +78,140 @@ def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
 
 def analyze_context(text: str) -> Tuple[List[Dict], List[str]]:
     """
-    Evaluate every sentence for coercive context vs. benign/reporting context.
+    Evaluate sentences for direct coercion vs. negation, reporting, quoting,
+    hypotheticals, fiction, educational advice, or ambiguous context.
     Returns (raw_detections, context_signals).
     """
     sentences = split_sentences(text)
-    full_direct_hits = len(_DIRECT_COERCION_RE.findall(text))
-    full_reporting_hits = len(_REPORTING_CONTEXT_RE.findall(text))
-    full_educational_hits = len(_EDUCATIONAL_CONTEXT_RE.findall(text))
+    chunks = chunk_sentences(sentences)
 
     context_signals: List[str] = []
-    if full_direct_hits > 0:
-        context_signals.append("Direct first/second-person imperative or threat phrasing detected.")
-    if full_reporting_hits > 0 and full_direct_hits == 0:
-        context_signals.append("Third-person past/news reporting context detected (risk dampened).")
-    if full_educational_hits > 0:
-        context_signals.append("Awareness/educational phrasing detected (risk dampened).")
+    seen_signals = set()
+
+    def _add_signal(msg: str) -> None:
+        if msg not in seen_signals:
+            seen_signals.add(msg)
+            context_signals.append(msg)
+
+    category_data: Dict[str, Dict] = {}
+    sentence_idx = 0
+
+    for chunk in chunks:
+        for sentence in chunk:
+            sentence_idx += 1
+            has_negated_demand = bool(_NEGATED_DEMAND_RE.search(sentence))
+            has_protective_advice = bool(_PROTECTIVE_ADVICE_RE.search(sentence))
+            has_benign_otp = bool(_BENIGN_OTP_RE.search(sentence))
+            has_benign_transfer = bool(_BENIGN_PERSONAL_TRANSFER_RE.search(sentence))
+            has_reporting = bool(_REPORTING_CONTEXT_RE.search(sentence))
+            has_quoted = bool(_QUOTED_SPEECH_RE.search(sentence))
+            has_hypothetical = bool(_HYPOTHETICAL_CONTEXT_RE.search(sentence))
+            has_fictional = bool(_FICTIONAL_CONTEXT_RE.search(sentence))
+            has_educational = bool(_EDUCATIONAL_CONTEXT_RE.search(sentence))
+            has_direct = bool(_DIRECT_COERCION_RE.search(sentence))
+
+            if has_negated_demand or has_protective_advice:
+                _add_signal("Negated payment/credential instruction or protective advice detected.")
+            if has_benign_otp:
+                _add_signal("Benign personal OTP receipt mention detected.")
+            if has_benign_transfer:
+                _add_signal("Benign personal transfer with a known contact detected.")
+            if has_reporting:
+                _add_signal("Third-person or past-tense reporting context detected (risk dampened).")
+            if has_quoted:
+                _add_signal("Quoted or second-hand reported speech detected.")
+            if has_hypothetical:
+                _add_signal("Hypothetical example framing detected (risk dampened).")
+            if has_fictional:
+                _add_signal("Fictional movie/TV framing detected (risk dampened).")
+            if has_educational:
+                _add_signal("Educational/anti-scam awareness framing detected (risk dampened).")
+
+            sentence_non_coercive = (
+                has_quoted
+                or has_hypothetical
+                or has_fictional
+                or has_educational
+                or has_protective_advice
+            )
+
+            for spec in THREAT_CATEGORIES:
+                if has_negated_demand and spec.category in ("financial_demand", "credential_otp_request"):
+                    continue
+                if has_benign_otp and spec.category == "credential_otp_request":
+                    continue
+                if has_benign_transfer and spec.category == "financial_demand":
+                    continue
+
+                sent_matches = extract_sentence_evidence(sentence, spec)
+                if not sent_matches:
+                    continue
+
+                entry = category_data.setdefault(
+                    spec.category,
+                    {
+                        "spec": spec,
+                        "matched_phrases": [],
+                        "sentence_refs": {},
+                        "direct_support": 0.0,
+                        "non_coercive_hits": 0,
+                    },
+                )
+                for p in sent_matches:
+                    if p.lower() not in {x.lower() for x in entry["matched_phrases"]}:
+                        entry["matched_phrases"].append(p)
+                entry["sentence_refs"][sentence_idx] = sentence
+
+                if sentence_non_coercive or has_reporting:
+                    entry["non_coercive_hits"] += 1
+                elif has_direct:
+                    entry["direct_support"] += 1.0
+                    _add_signal("Direct first/second-person imperative or threat phrasing detected.")
+                else:
+                    entry["direct_support"] += 0.6
 
     detections: List[Dict] = []
-
-    for spec in THREAT_CATEGORIES:
-        matched_phrases: List[str] = []
-        direct_sentence_support = 0
-        benign_sentence_only = 0
-
-        for sentence in sentences:
-            sent_matches: List[str] = []
-            for pat in spec.patterns:
-                for m in pat.finditer(sentence):
-                    phrase = m.group(0).strip()
-                    if phrase and phrase.lower() not in {p.lower() for p in sent_matches}:
-                        sent_matches.append(phrase)
-
-            if not sent_matches:
-                continue
-
-            matched_phrases.extend(
-                p for p in sent_matches if p.lower() not in {x.lower() for x in matched_phrases}
-            )
-            has_direct = bool(_DIRECT_COERCION_RE.search(sentence)) or full_direct_hits >= 2
-            has_reporting = bool(_REPORTING_CONTEXT_RE.search(sentence)) and not has_direct
-            has_edu = bool(_EDUCATIONAL_CONTEXT_RE.search(sentence))
-
-            if has_direct and not has_edu:
-                direct_sentence_support += 1
-            elif has_reporting or has_edu:
-                benign_sentence_only += 1
-            else:
-                # Neutral sentence: count cautiously unless overall text is clearly benign reporting
-                if full_reporting_hits > 0 and full_direct_hits == 0:
-                    benign_sentence_only += 1
-                else:
-                    direct_sentence_support += 0.6
-
-        if not matched_phrases:
+    for entry in category_data.values():
+        spec = entry["spec"]
+        phrases = entry["matched_phrases"]
+        if entry["direct_support"] == 0 and entry["non_coercive_hits"] > 0:
             continue
 
-        # Suppress or heavily damp categories that only appear in benign reporting/educational sentences
-        if direct_sentence_support == 0 and benign_sentence_only > 0:
-            if spec.requires_coercive_context:
-                # Do not trigger scam detection on benign news like "The police arrested a criminal yesterday"
-                continue
-            confidence = 0.22
-        else:
-            base_conf = 0.58 + min(0.24, 0.10 * len(matched_phrases))
-            if direct_sentence_support >= 1:
-                base_conf += 0.12
-            if full_educational_hits > 0:
-                base_conf -= 0.35
-            confidence = _clamp(round(base_conf, 2), 0.15, 0.98)
-
+        base_conf = 0.60 + min(0.24, 0.10 * len(phrases))
+        if entry["direct_support"] >= 1.0:
+            base_conf += 0.12
+        confidence = _clamp(round(base_conf, 2), 0.15, 0.98)
+        refs = [
+            {"sentence_index": idx, "sentence": text_val}
+            for idx, text_val in sorted(entry["sentence_refs"].items())
+        ]
         detections.append(
             {
                 "spec": spec,
                 "confidence": confidence,
-                "matchedPhrases": matched_phrases[:6],
+                "matchedPhrases": phrases[:6],
+                "sentenceReferences": refs,
             }
         )
+
+    canonical_set = {d["spec"].canonical_category for d in detections}
+    if len(canonical_set) >= 2:
+        _add_signal(f"Coordinated multi-signal coercion detected across {len(canonical_set)} threat dimensions.")
+
+    strong_cats = {
+        d["spec"].category
+        for d in detections
+        if d["spec"].category != "urgency_intimidation"
+    }
+    has_non_coercive_frame = any(
+        k in s.lower()
+        for s in context_signals
+        for k in ("reporting", "quoted", "hypothetical", "fictional", "educational", "negated", "benign personal")
+    )
+    if not strong_cats and not has_non_coercive_frame:
+        if _AMBIGUOUS_CUE_RE.search(text) or (
+            len(detections) == 1 and detections[0]["spec"].category == "urgency_intimidation"
+        ):
+            _add_signal("Ambiguous or insufficient context detected (no explicit authority threat, credential request, or payment demand).")
 
     return detections, context_signals
