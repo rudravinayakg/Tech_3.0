@@ -85,6 +85,7 @@ def detect_scam(text: object) -> Dict[str, Any]:
         return {
             "overall_assessment": "invalid",
             "detected_threats": [],
+            "conversation_context": {"is_quoted": False, "is_negated": False, "is_directed_at_recipient": False},
             "explanation": _build_explanation([], "invalid", []),
             "recommended_action": _recommended_action_for("invalid"),
             "context_signals": ["Input must be a string."],
@@ -97,6 +98,7 @@ def detect_scam(text: object) -> Dict[str, Any]:
         return {
             "overall_assessment": "invalid",
             "detected_threats": [],
+            "conversation_context": {"is_quoted": False, "is_negated": False, "is_directed_at_recipient": False},
             "explanation": _build_explanation([], "invalid", []),
             "recommended_action": _recommended_action_for("invalid"),
             "context_signals": ["Input text is empty after normalization."],
@@ -127,6 +129,15 @@ def detect_scam(text: object) -> Dict[str, Any]:
     else:
         overall_assessment = "normal"
 
+    is_quoted = any("quoted" in s.lower() for s in context_signals)
+    is_negated = any("negated" in s.lower() for s in context_signals)
+    is_directed = any("direct first/second-person" in s.lower() for s in context_signals) and bool(detected_threats)
+    conversation_context = {
+        "is_quoted": is_quoted,
+        "is_negated": is_negated,
+        "is_directed_at_recipient": is_directed,
+    }
+
     if nlp_signal.get("available") and nlp_signal.get("predicted_label") != overall_assessment:
         context_signals = list(context_signals) + [
             f"Contextual rules decided '{overall_assessment}' over raw TF-IDF signal '{nlp_signal.get('predicted_label')}'."
@@ -135,6 +146,7 @@ def detect_scam(text: object) -> Dict[str, Any]:
     return {
         "overall_assessment": overall_assessment,
         "detected_threats": detected_threats,
+        "conversation_context": conversation_context,
         "explanation": _build_explanation(detected_threats, overall_assessment, context_signals),
         "recommended_action": _recommended_action_for(overall_assessment),
         "context_signals": context_signals,

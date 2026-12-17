@@ -34,8 +34,16 @@ class DetectedThreat(BaseModel):
     label: Optional[str] = None
     evidence: str
     reason: str
+    explanation: str = ""
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     rule_strength: Optional[float] = None
     sentence_references: List[SentenceReference] = Field(default_factory=list)
+
+
+class ConversationContext(BaseModel):
+    is_quoted: bool = False
+    is_negated: bool = False
+    is_directed_at_recipient: bool = False
 
 
 class AnalyzeTextResponse(BaseModel):
@@ -53,10 +61,14 @@ class AnalyzeTextResponse(BaseModel):
     recommendedActions: List[str]
 
     # Phase 2 hybrid detection fields
+    risk_score: int = Field(default=0, ge=0, le=100)
+    risk_level: Literal["low", "medium", "high"] = "low"
     overall_assessment: Literal["normal", "uncertain", "suspicious"] = "normal"
     detected_threats: List[DetectedThreat] = Field(default_factory=list)
+    conversation_context: ConversationContext = Field(default_factory=ConversationContext)
     explanation: str = ""
     recommended_action: str = ""
+    recommendations: List[str] = Field(default_factory=list)
     nlp_prediction: Dict[str, Any] = Field(default_factory=dict)
     metadata: Dict[str, Any] = Field(default_factory=dict)
 

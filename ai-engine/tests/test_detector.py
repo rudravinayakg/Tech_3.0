@@ -27,7 +27,17 @@ def test_coordinated_digital_arrest_scam_returns_evidence_and_reasons():
         assert threat["reason"]
         assert threat["sentence_references"]
     assert res["nlp_prediction"]["available"] is True
+    assert res["conversation_context"]["is_directed_at_recipient"] is True
+    assert res["conversation_context"]["is_quoted"] is False
     assert "Do not transfer money" in res["recommended_action"]
+
+
+def test_ml_classifier_can_be_disabled_via_env(monkeypatch):
+    monkeypatch.setenv("ENABLE_ML_CLASSIFIER", "false")
+    res = detect_scam("I am calling from CBI. Transfer ₹50,000 immediately.")
+    assert res["nlp_prediction"]["available"] is False
+    assert res["nlp_prediction"]["enabled"] is False
+    assert res["overall_assessment"] == "suspicious"
 
 
 def test_empty_invalid_and_unexpected_characters():

@@ -10,6 +10,11 @@ def test_ai_health_and_root_endpoints():
     root_res = client.get("/")
     assert root_res.status_code == 200
     assert root_res.json()["docsUrl"] == "/docs"
+    assert root_res.json()["testerUrl"] == "/tester"
+
+    tester_res = client.get("/tester")
+    assert tester_res.status_code == 200
+    assert "Coercion Shield" in tester_res.text
 
     res = client.get("/ai/health")
     assert res.status_code == 200
@@ -32,6 +37,10 @@ def test_analyze_text_endpoint_scam_and_backend_compatibility():
 
     # Phase 2 fields
     assert data["overall_assessment"] == "suspicious"
+    assert data["risk_score"] >= 70
+    assert data["risk_level"] == "high"
+    assert data["conversation_context"]["is_directed_at_recipient"] is True
+    assert len(data["recommendations"]) >= 3
     assert len(data["detected_threats"]) >= 4
     assert all(t["sentence_references"] for t in data["detected_threats"])
     assert data["explanation"]
@@ -40,7 +49,7 @@ def test_analyze_text_endpoint_scam_and_backend_compatibility():
 
     # Member 2 Node.js backend-compatible fields
     assert data["riskLevel"] == "High"
-    assert data["riskScore"] >= 65
+    assert data["riskScore"] >= 70
     assert data["isCoercionDetected"] is True
     assert data["overallAssessment"] == "suspicious"
     assert len(data["detectedCategories"]) >= 4
