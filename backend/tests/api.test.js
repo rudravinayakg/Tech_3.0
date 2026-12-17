@@ -162,7 +162,22 @@ describe('Coercion Shield Backend REST API', () => {
     assert.equal(allowedBody.helpline.number, '1930');
   });
 
-  it('POST /api/sessions/stop ends session', async () => {
+  it('POST /api/sessions/stop ends session and returns summaryReport', async () => {
+    const listRes = await fetch(`${baseUrl}/api/sessions`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json();
+    assert.ok(listBody.sessions.length >= 1);
+
+    const detailRes = await fetch(`${baseUrl}/api/sessions/${sessionId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json();
+    assert.ok(Array.isArray(detailBody.timeline));
+    assert.ok(detailBody.timeline.length >= 1);
+
     const res = await fetch(`${baseUrl}/api/sessions/stop`, {
       method: 'POST',
       headers: {
@@ -174,5 +189,143 @@ describe('Coercion Shield Backend REST API', () => {
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.session.status, 'stopped');
+    assert.ok(body.summaryReport);
+    assert.equal(body.summaryReport.sessionId, sessionId);
+    assert.ok(body.summaryReport.maxRiskScore >= 65);
+  });
+
+  it('POST /api/analysis/voice analyzes uploaded audio chunk', async () => {
+    const form = new FormData();
+    const audioBlob = new Blob([Buffer.from('fake-audio-bytes')], { type: 'audio/webm' });
+    form.append('audio', audioBlob, 'chunk.webm');
+    form.append('fallbackTranscript', 'I am calling from CBI. Do not disconnect this call.');
+
+    const res = await fetch(`${baseUrl}/api/analysis/voice`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(body.incidentId);
+    assert.ok(body.riskScore >= 30);
+    assert.ok(Array.isArray(body.threatLabels));
+    assert.ok(body.threatLabels.length >= 1);
+  });
+
+  it('Trusted contacts CRUD, verification OTP, and notification preferences', async () => {
+    const createRes = await fetch(`${baseUrl}/api/contacts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        name: 'Priya Sharma',
+        relation: 'Sister',
+        phone: '+919876543210',
+        notificationPreferences: { sms: true, push: true, call: true }
+      })
+    });
+    assert.equal(createRes.status, 201);
+    const { contact } = await createRes.json();
+    assert.equal(contact.verified, false);
+    assert.equal(contact.notificationPreferences.call, true);
+
+    const sendRes = await fetch(`${baseUrl}/api/contacts/${contact.id}/verify/send`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(sendRes.status, 200);
+    const sendBody = await sendRes.json();
+    assert.ok(sendBody.otpPreview);
+
+    const verifyRes = await fetch(`${baseUrl}/api/contacts/${contact.id}/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ otp: sendBody.otpPreview })
+    });
+    assert.equal(verifyRes.status, 200);
+    const verifyBody = await verifyRes.json();
+    assert.equal(verifyBody.verified, true);
+    assert.equal(verifyBody.contact.verified, true);
+
+    const updateRes = await fetch(`${baseUrl}/api/contacts/${contact.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ notificationPreferences: { sms: true, push: false, call: false } })
+    });
+    assert.equal(updateRes.status, 200);
+    const updateBody = await updateRes.json();
+    assert.equal(updateBody.contact.notificationPreferences.push, false);
+  });
+
+  it('POST /api/emergency/sos triggers SOS, notifies contacts, and generates 1930 reference', async () => {
+    const sosRes = await fetch(`${baseUrl}/api/emergency/sos`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        location: { lat: 28.6139, lng: 77.209, address: 'New Delhi' },
+        audioSnippet: 'base64-snippet-demo',
+        riskContext: { riskScore: 96, riskLevel: 'High', summary: 'Fake CBI arrest threat' }
+      })
+    });
+    assert.equal(sosRes.status, 201);
+    const sosBody = await sosRes.json();
+    assert.equal(sosBody.status, 'sos_triggered');
+    assert.equal(sosBody.helpline.number, '1930');
+    assert.match(sosBody.helpline.referenceNumber, /^1930-\d{8}-[A-F0-9]{6}$/);
+    assert.equal(sosBody.incident.helplineReference, sosBody.helpline.referenceNumber);
+    assert.ok(sosBody.notifiedContacts.length >= 1);
+  });
+
+  it('Socket handler processes analysis:start, analysis:update, and analysis:end', async () => {
+    const { registerSocketHandlers } = await import('../src/sockets/socketHandler.js');
+    const emitted = [];
+    const handlers = {};
+    const mockRoom = {
+      emit: (event, payload) => emitted.push({ event, payload })
+    };
+    const mockIo = {
+      on: (evt, cb) => {
+        if (evt === 'connection') {
+          cb({
+            handshake: { auth: { userId: 'socket_user_1' }, query: {} },
+            join: () => {},
+            leave: () => {},
+            on: (name, fn) => {
+              handlers[name] = fn;
+            },
+            emit: (event, payload) => emitted.push({ event, payload })
+          });
+        }
+      },
+      to: () => mockRoom,
+      emit: (event, payload) => emitted.push({ event, payload })
+    };
+
+    registerSocketHandlers(mockIo);
+    handlers['analysis:start']({ sessionId: 'sess_sock_1', sourceType: 'call' });
+    await handlers['analysis:update']({
+      sessionId: 'sess_sock_1',
+      text: 'I am a CBI officer. Transfer money immediately or you will be arrested.',
+      source: 'live_call'
+    });
+    handlers['analysis:end']({ sessionId: 'sess_sock_1' });
+
+    const eventNames = emitted.map((e) => e.event);
+    assert.ok(eventNames.includes('analysis:start'));
+    assert.ok(eventNames.includes('analysis:update'));
+    assert.ok(eventNames.includes('alert:created'));
+    assert.ok(eventNames.includes('analysis:end'));
   });
 });

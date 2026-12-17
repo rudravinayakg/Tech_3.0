@@ -56,6 +56,8 @@ export const dataStore = {
         deviceInfo: deviceInfo || 'Web Browser',
         maxRiskScore: 0,
         transcriptHistory: [],
+        timeline: [],
+        summaryReport: null,
         startedAt: new Date().toISOString()
       };
       session.id = session._id;
@@ -65,40 +67,106 @@ export const dataStore = {
     return normalizeDoc(await Session.create({ userId, sourceType, deviceInfo }));
   },
 
+  async listSessions(userId) {
+    if (isUsingMemoryDb()) {
+      return memoryStore.sessions
+        .filter((s) => String(s.userId) === String(userId))
+        .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
+    }
+    const list = await Session.find({ userId }).sort({ startedAt: -1 }).limit(50);
+    return list.map(normalizeDoc);
+  },
+
+  async getSession({ sessionId, userId }) {
+    if (isUsingMemoryDb()) {
+      return (
+        memoryStore.sessions.find(
+          (s) => s._id === sessionId && String(s.userId) === String(userId)
+        ) || null
+      );
+    }
+    if (!isValidObjectId(sessionId)) return null;
+    return normalizeDoc(await Session.findOne({ _id: sessionId, userId }));
+  },
+
   async stopSession({ sessionId, userId }) {
+    const buildSummary = (session, endedAt) => {
+      const history = session.transcriptHistory || [];
+      const scores = history.map((h) => Number(h.riskScore || 0));
+      const maxScore = Math.max(session.maxRiskScore || 0, ...(scores.length ? scores : [0]));
+      const avgScore = scores.length
+        ? Math.round(scores.reduce((acc, s) => acc + s, 0) / scores.length)
+        : 0;
+      const peakRiskLevel =
+        maxScore >= 85 ? 'Critical' : maxScore >= 65 ? 'High' : maxScore >= 30 ? 'Medium' : 'Low';
+      const durationSeconds = Math.max(
+        0,
+        Math.round((new Date(endedAt).getTime() - new Date(session.startedAt).getTime()) / 1000)
+      );
+      return {
+        sessionId: String(session.id || session._id),
+        sourceType: session.sourceType,
+        totalChunks: history.length,
+        maxRiskScore: maxScore,
+        averageRiskScore: avgScore,
+        peakRiskLevel,
+        durationSeconds,
+        timelineCount: (session.timeline || []).length,
+        endedAt
+      };
+    };
+
     if (isUsingMemoryDb()) {
       const session = memoryStore.sessions.find(
         (s) => s._id === sessionId && String(s.userId) === String(userId)
       );
       if (!session) return null;
+      const endedAt = new Date().toISOString();
       session.status = 'stopped';
-      session.endedAt = new Date().toISOString();
+      session.endedAt = endedAt;
+      session.summaryReport = buildSummary(session, endedAt);
       return session;
     }
     if (!isValidObjectId(sessionId)) return null;
-    const updated = await Session.findOneAndUpdate(
-      { _id: sessionId, userId },
-      { status: 'stopped', endedAt: new Date() },
-      { new: true }
-    );
-    return normalizeDoc(updated);
+    const session = await Session.findOne({ _id: sessionId, userId });
+    if (!session) return null;
+    const endedAt = new Date();
+    session.status = 'stopped';
+    session.endedAt = endedAt;
+    session.summaryReport = buildSummary(session, endedAt.toISOString());
+    await session.save();
+    return normalizeDoc(session);
   },
 
-  async appendSessionChunk({ sessionId, userId, text, riskScore }) {
+  async appendSessionChunk({
+    sessionId,
+    userId,
+    text,
+    riskScore,
+    riskLevel = 'Low',
+    source = 'text',
+    event = 'analysis',
+    summary = ''
+  }) {
     if (!sessionId) return null;
     if (isUsingMemoryDb()) {
       const session = memoryStore.sessions.find(
         (s) => s._id === sessionId && String(s.userId) === String(userId)
       );
       if (!session) return null;
-      session.transcriptHistory.push({ text, riskScore, timestamp: new Date().toISOString() });
+      const now = new Date().toISOString();
+      session.transcriptHistory.push({ text, riskScore, timestamp: now });
+      session.timeline = session.timeline || [];
+      session.timeline.push({ timestamp: now, riskScore, riskLevel, source, event, summary });
       session.maxRiskScore = Math.max(session.maxRiskScore || 0, riskScore);
       return session;
     }
     if (!isValidObjectId(sessionId)) return null;
     const session = await Session.findOne({ _id: sessionId, userId });
     if (!session) return null;
-    session.transcriptHistory.push({ text, riskScore, timestamp: new Date() });
+    const now = new Date();
+    session.transcriptHistory.push({ text, riskScore, timestamp: now });
+    session.timeline.push({ timestamp: now, riskScore, riskLevel, source, event, summary });
     session.maxRiskScore = Math.max(session.maxRiskScore || 0, riskScore);
     await session.save();
     return normalizeDoc(session);
@@ -158,13 +226,18 @@ export const dataStore = {
         _id: makeId(),
         ...payload,
         acknowledged: false,
+        escalated: Boolean(payload.escalated),
         createdAt: new Date().toISOString()
       };
       alert.id = alert._id;
       memoryStore.alerts.unshift(alert);
       return alert;
     }
-    return normalizeDoc(await Alert.create(payload));
+    const cleanPayload = { ...payload };
+    if (cleanPayload.sessionId && !isValidObjectId(cleanPayload.sessionId)) {
+      delete cleanPayload.sessionId;
+    }
+    return normalizeDoc(await Alert.create(cleanPayload));
   },
 
   async listAlerts(userId) {
@@ -198,7 +271,12 @@ export const dataStore = {
     return list.map(normalizeDoc);
   },
 
-  async createContact({ userId, name, relation, phone, email }) {
+  async createContact({ userId, name, relation, phone, email, notificationPreferences }) {
+    const prefs = {
+      sms: notificationPreferences?.sms ?? true,
+      push: notificationPreferences?.push ?? true,
+      call: notificationPreferences?.call ?? false
+    };
     if (isUsingMemoryDb()) {
       const contact = {
         _id: makeId(),
@@ -207,13 +285,54 @@ export const dataStore = {
         relation,
         phone,
         email: email || '',
+        verified: false,
+        verificationOtp: '',
+        verificationToken: '',
+        verifiedAt: null,
+        notificationPreferences: prefs,
         createdAt: new Date().toISOString()
       };
       contact.id = contact._id;
       memoryStore.contacts.push(contact);
       return contact;
     }
-    return normalizeDoc(await TrustedContact.create({ userId, name, relation, phone, email }));
+    return normalizeDoc(
+      await TrustedContact.create({
+        userId,
+        name,
+        relation,
+        phone,
+        email,
+        notificationPreferences: prefs
+      })
+    );
+  },
+
+  async findContact({ contactId, userId }) {
+    if (isUsingMemoryDb()) {
+      return (
+        memoryStore.contacts.find(
+          (c) => c._id === contactId && String(c.userId) === String(userId)
+        ) || null
+      );
+    }
+    if (!isValidObjectId(contactId)) return null;
+    return normalizeDoc(await TrustedContact.findOne({ _id: contactId, userId }));
+  },
+
+  async updateContact({ contactId, userId, updates }) {
+    if (isUsingMemoryDb()) {
+      const contact = memoryStore.contacts.find(
+        (c) => c._id === contactId && String(c.userId) === String(userId)
+      );
+      if (!contact) return null;
+      Object.assign(contact, updates);
+      return contact;
+    }
+    if (!isValidObjectId(contactId)) return null;
+    return normalizeDoc(
+      await TrustedContact.findOneAndUpdate({ _id: contactId, userId }, updates, { new: true })
+    );
   },
 
   async deleteContact({ contactId, userId }) {

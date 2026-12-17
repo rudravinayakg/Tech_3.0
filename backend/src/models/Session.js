@@ -5,7 +5,7 @@ const sessionSchema = new mongoose.Schema(
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     sourceType: {
       type: String,
-      enum: ['microphone', 'text', 'audio_upload'],
+      enum: ['microphone', 'text', 'audio_upload', 'call', 'message'],
       default: 'microphone'
     },
     status: {
@@ -22,6 +22,17 @@ const sessionSchema = new mongoose.Schema(
         timestamp: { type: Date, default: Date.now }
       }
     ],
+    timeline: [
+      {
+        timestamp: { type: Date, default: Date.now },
+        riskScore: Number,
+        riskLevel: String,
+        source: String,
+        event: String,
+        summary: String
+      }
+    ],
+    summaryReport: { type: mongoose.Schema.Types.Mixed, default: null },
     startedAt: { type: Date, default: Date.now },
     endedAt: { type: Date }
   },

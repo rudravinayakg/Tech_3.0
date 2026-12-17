@@ -2,8 +2,15 @@ import fs from 'fs';
 import { analyzeTextWithAI, transcribeAudioWithAI } from '../services/aiService.js';
 import { dataStore } from '../services/dataStore.js';
 import { emitToUser } from '../sockets/socketHandler.js';
+import { evaluateRiskAndCreateAlert, getRiskTier } from './alertController.js';
 
-async function persistAndEmitAnalysis({ userId, sessionId, source, analysis }) {
+export async function persistAndEmitAnalysis({ userId, sessionId, source, analysis }) {
+  let previousMaxRiskScore = 0;
+  if (sessionId) {
+    const existingSession = await dataStore.getSession({ sessionId, userId });
+    previousMaxRiskScore = existingSession?.maxRiskScore || 0;
+  }
+
   const incident = await dataStore.createIncident({
     userId,
     sessionId: sessionId || undefined,
@@ -20,51 +27,50 @@ async function persistAndEmitAnalysis({ userId, sessionId, source, analysis }) {
       sessionId,
       userId,
       text: analysis.transcript,
-      riskScore: analysis.riskScore
+      riskScore: analysis.riskScore,
+      riskLevel: analysis.riskLevel,
+      source,
+      event: 'analysis',
+      summary: analysis.summary || ''
     });
   }
+
+  const threatLabels = (analysis.detectedCategories || []).map((c) => c.label);
+  const severityTier = getRiskTier(analysis.riskScore);
+  const timestamp = new Date().toISOString();
 
   emitToUser(userId, 'transcript:update', {
     sessionId: sessionId || null,
     text: analysis.transcript,
     source,
-    timestamp: new Date().toISOString()
+    timestamp
   });
 
-  emitToUser(userId, 'risk:update', {
+  const riskPayload = {
     sessionId: sessionId || null,
     incidentId: String(incident.id || incident._id),
     riskScore: analysis.riskScore,
     riskLevel: analysis.riskLevel,
+    severityTier,
+    threatLabels,
     detectedCategories: analysis.detectedCategories || [],
-    analysis
+    transcript: analysis.transcript,
+    analysis,
+    timestamp
+  };
+
+  emitToUser(userId, 'risk:update', riskPayload);
+  emitToUser(userId, 'analysis:update', riskPayload);
+
+  const alert = await evaluateRiskAndCreateAlert({
+    userId,
+    incident,
+    sessionId,
+    analysis,
+    previousMaxRiskScore
   });
 
-  let alert = null;
-  if (analysis.riskLevel === 'High' || analysis.riskScore >= 65) {
-    const labels = (analysis.detectedCategories || []).map((c) => c.label);
-    alert = await dataStore.createAlert({
-      userId,
-      incidentId: incident.id || incident._id,
-      title: 'WARNING: POSSIBLE DIGITAL ARREST SCAM',
-      riskScore: analysis.riskScore,
-      riskLevel: analysis.riskLevel,
-      detectedLabels: labels,
-      recommendedActions: analysis.recommendedActions || []
-    });
-
-    emitToUser(userId, 'alert:triggered', {
-      alertId: String(alert.id || alert._id),
-      incidentId: String(incident.id || incident._id),
-      title: alert.title,
-      riskScore: alert.riskScore,
-      riskLevel: alert.riskLevel,
-      detectedLabels: labels,
-      recommendedActions: alert.recommendedActions
-    });
-  }
-
-  return { incident, alert };
+  return { incident, alert, threatLabels, severityTier };
 }
 
 export async function analyzeText(req, res, next) {
@@ -75,7 +81,7 @@ export async function analyzeText(req, res, next) {
     }
 
     const analysis = await analyzeTextWithAI(String(text).trim(), source);
-    const { incident, alert } = await persistAndEmitAnalysis({
+    const { incident, alert, threatLabels, severityTier } = await persistAndEmitAnalysis({
       userId: req.user.id,
       sessionId,
       source,
@@ -84,6 +90,10 @@ export async function analyzeText(req, res, next) {
 
     return res.json({
       incidentId: String(incident.id || incident._id),
+      riskScore: analysis.riskScore,
+      riskLevel: analysis.riskLevel,
+      severityTier,
+      threatLabels,
       analysis,
       alert
     });
@@ -109,7 +119,7 @@ export async function analyzeAudio(req, res, next) {
     );
 
     const analysis = await analyzeTextWithAI(transcription.transcript, source);
-    const { incident, alert } = await persistAndEmitAnalysis({
+    const { incident, alert, threatLabels, severityTier } = await persistAndEmitAnalysis({
       userId: req.user.id,
       sessionId,
       source,
@@ -118,6 +128,10 @@ export async function analyzeAudio(req, res, next) {
 
     return res.json({
       incidentId: String(incident.id || incident._id),
+      riskScore: analysis.riskScore,
+      riskLevel: analysis.riskLevel,
+      severityTier,
+      threatLabels,
       transcription,
       analysis,
       alert
@@ -130,4 +144,11 @@ export async function analyzeAudio(req, res, next) {
       fs.unlink(file.path, () => {});
     }
   }
+}
+
+export async function analyzeVoice(req, res, next) {
+  if (req.body && !req.body.source) {
+    req.body.source = 'voice_chunk';
+  }
+  return analyzeAudio(req, res, next);
 }

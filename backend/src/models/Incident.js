@@ -25,7 +25,15 @@ const incidentSchema = new mongoose.Schema(
     callerInfo: { type: String, default: '' },
     platform: { type: String, default: '' },
     notes: { type: String, default: '' },
-    preservedForReport: { type: Boolean, default: false }
+    preservedForReport: { type: Boolean, default: false },
+    location: {
+      lat: Number,
+      lng: Number,
+      address: String
+    },
+    audioSnippet: { type: String, default: '' },
+    riskContext: { type: mongoose.Schema.Types.Mixed, default: null },
+    helplineReference: { type: String, default: '' }
   },
   { timestamps: true }
 );

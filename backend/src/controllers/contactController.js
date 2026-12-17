@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { dataStore } from '../services/dataStore.js';
 
 export async function listContacts(req, res, next) {
@@ -11,7 +12,7 @@ export async function listContacts(req, res, next) {
 
 export async function addContact(req, res, next) {
   try {
-    const { name, relation, phone, email } = req.body || {};
+    const { name, relation, phone, email, notificationPreferences } = req.body || {};
     if (!name || !relation || !phone) {
       return res.status(400).json({ error: 'name, relation, and phone are required.' });
     }
@@ -20,9 +21,114 @@ export async function addContact(req, res, next) {
       name,
       relation,
       phone,
-      email
+      email,
+      notificationPreferences
     });
     return res.status(201).json({ contact });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateContact(req, res, next) {
+  try {
+    const { name, relation, phone, email, notificationPreferences } = req.body || {};
+    const updates = {};
+    if (name !== undefined) updates.name = name;
+    if (relation !== undefined) updates.relation = relation;
+    if (phone !== undefined) updates.phone = phone;
+    if (email !== undefined) updates.email = email;
+    if (notificationPreferences !== undefined) {
+      updates.notificationPreferences = {
+        sms: Boolean(notificationPreferences.sms ?? true),
+        push: Boolean(notificationPreferences.push ?? true),
+        call: Boolean(notificationPreferences.call ?? false)
+      };
+    }
+
+    const contact = await dataStore.updateContact({
+      contactId: req.params.id,
+      userId: req.user.id,
+      updates
+    });
+    if (!contact) {
+      return res.status(404).json({ error: 'Contact not found.' });
+    }
+    return res.json({ contact });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function sendContactVerification(req, res, next) {
+  try {
+    const existing = await dataStore.findContact({
+      contactId: req.params.id,
+      userId: req.user.id
+    });
+    if (!existing) {
+      return res.status(404).json({ error: 'Contact not found.' });
+    }
+
+    const otp = String(crypto.randomInt(100000, 999999));
+    const token = crypto.randomBytes(16).toString('hex');
+
+    await dataStore.updateContact({
+      contactId: req.params.id,
+      userId: req.user.id,
+      updates: {
+        verificationOtp: otp,
+        verificationToken: token
+      }
+    });
+
+    return res.json({
+      status: 'verification_sent',
+      contactId: String(existing.id || existing._id),
+      otpPreview: otp,
+      verificationToken: token,
+      note: 'In production, deliver OTP via SMS and verificationToken via link.'
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function verifyContact(req, res, next) {
+  try {
+    const { otp, token } = req.body || {};
+    if (!otp && !token) {
+      return res.status(400).json({ error: 'otp or token is required to verify contact.' });
+    }
+
+    const contact = await dataStore.findContact({
+      contactId: req.params.id,
+      userId: req.user.id
+    });
+    if (!contact) {
+      return res.status(404).json({ error: 'Contact not found.' });
+    }
+
+    const otpMatches = otp && contact.verificationOtp && String(otp) === String(contact.verificationOtp);
+    const tokenMatches =
+      token && contact.verificationToken && String(token) === String(contact.verificationToken);
+
+    if (!otpMatches && !tokenMatches) {
+      return res.status(400).json({ error: 'Invalid verification OTP or token.' });
+    }
+
+    const updated = await dataStore.updateContact({
+      contactId: req.params.id,
+      userId: req.user.id,
+      updates: {
+        verified: true,
+        verifiedAt: new Date().toISOString(),
+        verificationOtp: '',
+        verificationToken: ''
+      }
+    });
+
+    return res.json({ verified: true, contact: updated });
   } catch (err) {
     return next(err);
   }
