@@ -143,6 +143,20 @@ function localMockAnalyze(text) {
   };
 }
 
+async function parseAiError(response, fallbackMessage) {
+  const errBody = await response.text().catch(() => '');
+  let detail = '';
+  try {
+    const parsed = JSON.parse(errBody);
+    detail = parsed?.detail || parsed?.error || '';
+  } catch {
+    detail = errBody;
+  }
+  const err = new Error(detail || `${fallbackMessage} (HTTP ${response.status})`);
+  err.status = response.status >= 400 && response.status < 500 ? response.status : 503;
+  return err;
+}
+
 export async function analyzeTextWithAI(text, source = 'text_input') {
   const aiUrl = `${getAiUrl()}/ai/analyze`;
   try {
@@ -150,16 +164,22 @@ export async function analyzeTextWithAI(text, source = 'text_input') {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, source }),
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(10000)
     });
 
     if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`AI service returned ${response.status}: ${errBody}`);
+      throw await parseAiError(response, 'AI analysis failed');
     }
     return await response.json();
   } catch (err) {
-    if (process.env.USE_MOCK_AI_FALLBACK === 'false') {
+    if (process.env.USE_MOCK_AI_FALLBACK === 'false' || (err.status && err.status < 500)) {
+      if (!err.status) {
+        const unavailableErr = new Error(
+          'AI detection service is currently unavailable. Ensure the Python AI engine is running on port 8000 and retry.'
+        );
+        unavailableErr.status = 503;
+        throw unavailableErr;
+      }
       throw err;
     }
     console.warn(`[AI] FastAPI unavailable (${err.message}). Using local mock AI fallback.`);
@@ -181,27 +201,36 @@ export async function transcribeAudioWithAI(filePath, originalName, mimetype, fa
     const response = await fetch(aiUrl, {
       method: 'POST',
       body: form,
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(60000)
     });
 
     if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`AI transcribe returned ${response.status}: ${errBody}`);
+      throw await parseAiError(response, 'Audio transcription failed');
     }
     return await response.json();
   } catch (err) {
-    if (process.env.USE_MOCK_AI_FALLBACK === 'false') {
+    if (err.status && err.status < 500) {
       throw err;
     }
-    console.warn(`[AI] FastAPI transcribe unavailable (${err.message}). Using fallback transcript.`);
-    return {
-      transcript:
-        fallbackText?.trim() ||
-        'I am calling from cyber crime branch. Do not disconnect this call and transfer Rs 25,000 immediately or you will be arrested.',
-      language: 'en',
-      mode: fallbackText?.trim() ? 'client_transcript' : 'fallback_mock',
-      filename: originalName,
-      note: 'Backend mock transcription fallback (Python AI service offline).'
-    };
+    if (process.env.USE_MOCK_AI_FALLBACK !== 'true') {
+      const unavailableErr = new Error(
+        'Audio transcription service is currently unavailable. Ensure the Python AI engine is running and retry.'
+      );
+      unavailableErr.status = err.status || 503;
+      throw unavailableErr;
+    }
+    if (fallbackText?.trim()) {
+      console.warn(`[AI] FastAPI transcribe unavailable (${err.message}). Using client transcript.`);
+      return {
+        transcript: fallbackText.trim(),
+        language: 'en',
+        mode: 'client_transcript',
+        filename: originalName,
+        note: 'Using browser speech transcript while offline AI test mode is active.'
+      };
+    }
+    const missingErr = new Error('No speech transcript available and Python AI service is offline.');
+    missingErr.status = 503;
+    throw missingErr;
   }
 }

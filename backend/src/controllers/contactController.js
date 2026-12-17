@@ -12,16 +12,16 @@ export async function listContacts(req, res, next) {
 
 export async function addContact(req, res, next) {
   try {
-    const { name, relation, phone, email, notificationPreferences } = req.body || {};
-    if (!name || !relation || !phone) {
-      return res.status(400).json({ error: 'name, relation, and phone are required.' });
+    const { name, relation = 'Trusted Contact', phone, email, notificationPreferences } = req.body || {};
+    if (!name || !String(name).trim() || !phone || !String(phone).trim()) {
+      return res.status(400).json({ error: 'name and phone are required.' });
     }
     const contact = await dataStore.createContact({
       userId: req.user.id,
-      name,
-      relation,
-      phone,
-      email,
+      name: String(name).trim(),
+      relation: String(relation || '').trim() || 'Trusted Contact',
+      phone: String(phone).trim(),
+      email: String(email || '').trim(),
       notificationPreferences
     });
     return res.status(201).json({ contact });

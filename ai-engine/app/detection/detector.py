@@ -14,7 +14,7 @@ RULE_STRENGTH_DISCLAIMER = (
 )
 
 
-def _recommended_action_for(assessment: str) -> str:
+def _recommended_action_for(assessment: str, is_reported_incident: bool = False) -> str:
     if assessment == "suspicious":
         return "Do not transfer money or share banking credentials. Independently verify the caller."
     if assessment == "uncertain":
@@ -24,6 +24,11 @@ def _recommended_action_for(assessment: str) -> str:
         )
     if assessment == "invalid":
         return "Provide valid non-empty conversation text to analyze."
+    if is_reported_incident:
+        return (
+            "Reported suspicious incident detected. Do not transfer money or share banking credentials; "
+            "preserve call/message details and report via https://cybercrime.gov.in/ or helpline 1930."
+        )
     return (
         "No active digital arrest or financial coercion indicators detected. "
         "Note: a normal result is not proof of safety—remain cautious with unsolicited callers."
@@ -43,6 +48,11 @@ def _build_explanation(
             "without an explicit authority claim, payment demand, or credential request."
         )
     if assessment == "normal":
+        if any("reported suspicious incident" in s.lower() for s in context_signals):
+            return (
+                "Reported suspicious incident recognized: the text describes someone impersonating an "
+                "authority or making threats/demands in third-person reported speech, not an active threat issued by the speaker."
+            )
         if any(
             k in s.lower()
             for s in context_signals
@@ -130,10 +140,12 @@ def detect_scam(text: object) -> Dict[str, Any]:
         overall_assessment = "normal"
 
     is_quoted = any("quoted" in s.lower() for s in context_signals)
+    is_reported_incident = any("reported suspicious incident" in s.lower() for s in context_signals)
     is_negated = any("negated" in s.lower() for s in context_signals)
     is_directed = any("direct first/second-person" in s.lower() for s in context_signals) and bool(detected_threats)
     conversation_context = {
         "is_quoted": is_quoted,
+        "is_reported_incident": is_reported_incident,
         "is_negated": is_negated,
         "is_directed_at_recipient": is_directed,
     }
@@ -148,7 +160,7 @@ def detect_scam(text: object) -> Dict[str, Any]:
         "detected_threats": detected_threats,
         "conversation_context": conversation_context,
         "explanation": _build_explanation(detected_threats, overall_assessment, context_signals),
-        "recommended_action": _recommended_action_for(overall_assessment),
+        "recommended_action": _recommended_action_for(overall_assessment, is_reported_incident=is_reported_incident),
         "context_signals": context_signals,
         "nlp_prediction": nlp_signal,
         "metadata": {

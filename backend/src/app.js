@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import mongoose from 'mongoose';
 import authRoutes from './routes/authRoutes.js';
 import sessionRoutes from './routes/sessionRoutes.js';
 import analysisRoutes from './routes/analysisRoutes.js';
@@ -41,11 +42,23 @@ export function createApp() {
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
+    const dbConnected = isUsingMemoryDb() || mongoose.connection.readyState === 1;
     res.json({
       status: 'ok',
       service: 'coercion-shield-backend',
-      dbMode: isUsingMemoryDb() ? 'memory-fallback' : 'mongodb'
+      dbMode: isUsingMemoryDb() ? 'memory-fallback' : 'mongodb',
+      dbConnected
     });
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') return next();
+    if (!isUsingMemoryDb() && mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        error: 'Database connection is unavailable. Please ensure MongoDB is running and try again.'
+      });
+    }
+    return next();
   });
 
   app.use('/api/auth', authRoutes);

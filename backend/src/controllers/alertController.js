@@ -33,26 +33,10 @@ export async function evaluateRiskAndCreateAlert({
     ? 'WARNING: POSSIBLE DIGITAL ARREST SCAM'
     : 'CAUTION: SUSPICIOUS COERCION PATTERN DETECTED';
 
-  let autoNotifiedContacts = [];
-  if (isCritical) {
-    const contacts = await dataStore.listContacts(userId);
-    autoNotifiedContacts = contacts.map((c) => {
-      const prefs = c.notificationPreferences || { sms: true, push: true, call: false };
-      const channels = [];
-      if (prefs.sms) channels.push('sms');
-      if (prefs.push) channels.push('push');
-      if (prefs.call) channels.push('call');
-      return {
-        id: String(c.id || c._id),
-        name: c.name,
-        relation: c.relation,
-        phone: c.phone,
-        channels: channels.length ? channels : ['sms'],
-        verified: Boolean(c.verified),
-        notifiedAt: new Date().toISOString()
-      };
-    });
-  }
+  // Privacy & Consent Rule: never auto-notify trusted contacts or share conversations silently.
+  // Alerts may recommend confirmation, and actual contact dispatch happens only after POST /api/emergency/notify with userConfirmed: true.
+  const autoNotifiedContacts = [];
+  const requiresUserConfirmation = isCritical;
 
   const alert = await dataStore.createAlert({
     userId,
@@ -79,6 +63,7 @@ export async function evaluateRiskAndCreateAlert({
     detectedLabels: labels,
     recommendedActions: alert.recommendedActions,
     escalated,
+    requiresUserConfirmation,
     autoNotifiedContacts
   };
 
@@ -89,16 +74,6 @@ export async function evaluateRiskAndCreateAlert({
     emitToUser(userId, 'alert:escalated', {
       ...eventPayload,
       previousMaxRiskScore
-    });
-  }
-
-  if (autoNotifiedContacts.length > 0) {
-    emitToUser(userId, 'emergency:contacts_notified', {
-      trigger: 'critical_risk_auto_alert',
-      alertId: String(alert.id || alert._id),
-      notifiedContacts: autoNotifiedContacts,
-      helpline: { number: '1930', portal: 'https://cybercrime.gov.in/' },
-      notifiedAt: new Date().toISOString()
     });
   }
 

@@ -77,9 +77,14 @@ def test_analyze_validation_invalid_json_and_oversized_input():
     assert client.post("/ai/analyze", json={"text": "a" * 50001}).status_code == 422
 
 
-def test_transcribe_rejects_empty_file_and_supports_fallback():
+def test_transcribe_rejects_empty_file_and_no_fake_scam_fallback():
     empty_res = client.post("/ai/transcribe", files={"audio": ("empty.webm", b"", "audio/webm")})
     assert empty_res.status_code == 400
+
+    # Invalid/unreadable audio with no fallback_text must fail cleanly with 422 rather than returning fake scam text
+    no_speech_res = client.post("/ai/transcribe", files={"audio": ("invalid.webm", b"not-valid-audio", "audio/webm")})
+    assert no_speech_res.status_code == 422
+    assert "transfer rs 25,000" not in no_speech_res.text.lower()
 
     ok_res = client.post(
         "/ai/transcribe",

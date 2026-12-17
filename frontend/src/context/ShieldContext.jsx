@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { setUnauthorizedHandler } from '../services/api';
+import apiClient, { setUnauthorizedHandler } from '../services/api';
 import { startMonitoringSession, stopMonitoringSession, submitAudioForAnalysis } from '../services/monitoringService';
 import { analyzeConversation, normalizeRiskResult, runDemoRiskAnalysis } from '../services/riskService';
 import {
@@ -32,28 +32,15 @@ function readStoredUser() {
   }
 }
 
-const INITIAL_DEMO_ALERTS = [
-  {
-    id: 'demo-alert-1',
-    title: 'Fake CBI / Digital Arrest Coercion',
-    riskScore: 92,
-    riskLevel: 'HIGH',
-    detectedLabels: ['Pay immediately', 'you will be arrested', 'Do not tell anyone'],
-    createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-  },
-];
-
 export function ShieldProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('dacs_token') || '');
   const [user, setUser] = useState(readStoredUser);
   const [isDemoMode, setIsDemoMode] = useState(() => localStorage.getItem('dacs_demo') === 'true');
   const [protectionOn, setProtectionOn] = useState(false);
   const [activeSession, setActiveSession] = useState(null);
-  const [latestAnalysis, setLatestAnalysis] = useState(() =>
-    runDemoRiskAnalysis('Pay immediately or you will be arrested. Do not tell anyone.')
-  );
+  const [latestAnalysis, setLatestAnalysis] = useState(null);
   const [transcriptFeed, setTranscriptFeed] = useState([]);
-  const [alerts, setAlerts] = useState(INITIAL_DEMO_ALERTS);
+  const [alerts, setAlerts] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [spamCallHistory, setSpamCallHistory] = useState([]);
@@ -87,20 +74,31 @@ export function ShieldProvider({ children }) {
 
   const refreshData = useCallback(async () => {
     if (!token) return;
-    try {
-      const [contactsRes, incidentsRes, spamRes] = await Promise.all([
-        getContacts(),
-        getIncidents(),
-        getSpamCallHistory(),
-      ]);
-      setContacts(contactsRes.contacts || []);
-      setIncidents(incidentsRes.incidents || []);
-      setSpamCallHistory(spamRes.history || []);
-      if (contactsRes.isDemo || incidentsRes.isDemo || spamRes.isDemo) {
-        setIsDemoMode(true);
-      }
-    } catch {
-      // handled gracefully
+    const isDemoToken = token.startsWith('demo-token-');
+    const [contactsRes, incidentsRes, alertsRes, spamRes] = await Promise.allSettled([
+      getContacts(),
+      getIncidents(),
+      isDemoToken ? Promise.resolve({ data: { alerts: [] } }) : apiClient.get('/alerts'),
+      getSpamCallHistory(),
+    ]);
+
+    let anyDemo = false;
+    if (contactsRes.status === 'fulfilled') {
+      setContacts(contactsRes.value.contacts || []);
+      if (contactsRes.value.isDemo) anyDemo = true;
+    }
+    if (incidentsRes.status === 'fulfilled') {
+      setIncidents(incidentsRes.value.incidents || []);
+      if (incidentsRes.value.isDemo) anyDemo = true;
+    }
+    if (alertsRes.status === 'fulfilled' && Array.isArray(alertsRes.value?.data?.alerts)) {
+      setAlerts(alertsRes.value.data.alerts);
+    }
+    if (spamRes.status === 'fulfilled') {
+      setSpamCallHistory(spamRes.value.history || []);
+    }
+    if (anyDemo) {
+      setIsDemoMode(true);
     }
   }, [token]);
 
@@ -249,12 +247,38 @@ export function ShieldProvider({ children }) {
         sessionId: activeSession?.id || activeSession?._id,
         fallbackTranscript,
       });
-      const normalized = normalizeRiskResult(res.analysis || res, fallbackTranscript);
+      const transcriptText = res.transcription?.transcript || fallbackTranscript;
+      const normalized = normalizeRiskResult(
+        {
+          ...(res.analysis || res),
+          audioTranscription: res.transcription || null,
+          isDemo: false,
+        },
+        transcriptText
+      );
       setLatestAnalysis(normalized);
+
+      if (normalized.riskLevel === 'HIGH') {
+        const alertObj = res.alert || {
+          id: `alert-${Date.now()}`,
+          title: 'High-Risk Coercion Pattern Detected (Audio)',
+          riskScore: normalized.riskScore,
+          riskLevel: normalized.riskLevel,
+          detectedLabels: normalized.suspiciousPhrases,
+          createdAt: new Date().toISOString(),
+        };
+        setAlerts((prev) => [alertObj, ...prev]);
+        setActiveWarning(alertObj);
+        notifyScam({
+          title: alertObj.title || 'High-Risk Scam Alert',
+          body: `Risk Score ${alertObj.riskScore}/100`,
+        });
+      }
+
       await refreshData();
       return { ...res, analysis: normalized };
     },
-    [activeSession, refreshData]
+    [activeSession, notifyScam, refreshData]
   );
 
   const addContactItem = useCallback(async (payload) => {

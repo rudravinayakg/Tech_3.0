@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Mic,
@@ -10,14 +10,16 @@ import {
   Info,
   CheckCircle2,
   ArrowRight,
+  Upload,
+  FileAudio,
 } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
 import { useMicrophone } from '../hooks/useMicrophone';
 
-const DEMO_TRANSCRIPTS = [
+const SAMPLE_CONVERSATIONS = [
   {
     label: 'High-Risk Digital Arrest',
-    text: 'Pay immediately or you will be arrested. Do not tell anyone.',
+    text: 'I am calling from CBI. Transfer ₹50,000 immediately or you will be arrested. Do not tell anyone.',
   },
   {
     label: 'Medium-Risk Bank Threat',
@@ -25,18 +27,45 @@ const DEMO_TRANSCRIPTS = [
   },
   {
     label: 'Low-Risk Normal Call',
-    text: 'Hello, how are you?',
+    text: 'The police arrested a criminal yesterday.',
   },
 ];
 
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
+
 export default function Monitoring() {
   const navigate = useNavigate();
-  const { startMonitoring, stopMonitoring, analyzeText, latestAnalysis } = useShield();
+  const { startMonitoring, stopMonitoring, analyzeText, analyzeAudio, latestAnalysis } = useShield();
 
   const [manualText, setManualText] = useState('');
+  const [selectedAudioFile, setSelectedAudioFile] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [audioBusy, setAudioBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
+  const fileInputRef = useRef(null);
+
+  const handleRecordedAudioReady = async (file, spokenText) => {
+    if (!file || file.size === 0) return;
+    setError('');
+    setAudioBusy(true);
+    setStatusMsg('Transcribing and analyzing recorded audio...');
+    try {
+      const res = await analyzeAudio(file, spokenText || '');
+      const transcribedText = res.transcription?.transcript || spokenText || '';
+      if (transcribedText) {
+        setManualText(transcribedText);
+      }
+      setStatusMsg(
+        `Recording analyzed (${res.transcription?.mode === 'whisper' ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+      );
+    } catch (err) {
+      setError(err.message || 'Could not transcribe or analyze the recorded audio.');
+      setStatusMsg('');
+    } finally {
+      setAudioBusy(false);
+    }
+  };
 
   const {
     permissionState,
@@ -48,7 +77,9 @@ export default function Monitoring() {
     startRecording,
     stopRecording,
     clearLiveSpeechText,
-  } = useMicrophone();
+  } = useMicrophone({
+    onAudioReady: handleRecordedAudioReady,
+  });
 
   const handleStartMonitoring = async () => {
     setError('');
@@ -56,14 +87,59 @@ export default function Monitoring() {
     const granted = await startRecording();
     if (granted) {
       await startMonitoring('microphone').catch(() => {});
-      setStatusMsg('Microphone is active. Speak or test a phrase below.');
+      setStatusMsg('Microphone is active. Speak clearly, then click Stop Monitoring to analyze.');
     }
   };
 
   const handleStopMonitoring = async () => {
     stopRecording();
     await stopMonitoring().catch(() => {});
-    setStatusMsg('Monitoring stopped. Microphone is now inactive.');
+    setStatusMsg('Monitoring stopped. Processing recorded audio if speech was captured...');
+  };
+
+  const handleAudioFileChange = (e) => {
+    const file = e.target.files?.[0];
+    setError('');
+    if (!file) {
+      setSelectedAudioFile(null);
+      return;
+    }
+    if (file.size === 0) {
+      setError('Selected audio file is empty.');
+      setSelectedAudioFile(null);
+      return;
+    }
+    if (file.size > MAX_AUDIO_BYTES) {
+      setError('Audio file exceeds 15 MB limit. Upload a shorter recording.');
+      setSelectedAudioFile(null);
+      return;
+    }
+    setSelectedAudioFile(file);
+  };
+
+  const handleAnalyzeAudioUpload = async () => {
+    if (!selectedAudioFile) {
+      setError('Please select an audio recording (.wav, .mp3, .webm, .m4a, .ogg) first.');
+      return;
+    }
+    setError('');
+    setStatusMsg('Uploading and transcribing audio recording...');
+    setAudioBusy(true);
+    try {
+      const res = await analyzeAudio(selectedAudioFile, '');
+      const transcribedText = res.transcription?.transcript || res.analysis?.transcript || '';
+      if (transcribedText) {
+        setManualText(transcribedText);
+      }
+      setStatusMsg(
+        `Audio analyzed (${res.transcription?.mode === 'whisper' ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+      );
+    } catch (err) {
+      setError(err.message || 'Audio transcription or analysis failed.');
+      setStatusMsg('');
+    } finally {
+      setAudioBusy(false);
+    }
   };
 
   const handleAnalyze = async (e) => {
@@ -92,6 +168,8 @@ export default function Monitoring() {
 
   const handleClear = () => {
     setManualText('');
+    setSelectedAudioFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
     clearLiveSpeechText();
     setStatusMsg('');
     setError('');
@@ -184,23 +262,53 @@ export default function Monitoring() {
                   {isRecording
                     ? speechSupported
                       ? 'Listening... speak into your microphone.'
-                      : 'Microphone is active. Speech-to-text is unavailable in this browser—use manual text input.'
-                    : 'Click "Start Monitoring" to capture live speech, or paste a conversation on the right.'}
+                      : 'Microphone is active. Speech-to-text is unavailable in this browser—recorded audio will be transcribed on Stop.'
+                    : 'Click "Start Monitoring" to capture live speech, or upload an audio recording below.'}
                 </p>
               )}
             </div>
           </div>
+
+          {/* Audio File Upload -> Backend/Whisper STT -> AI Analysis */}
+          <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid rgba(148, 163, 184, 0.25)' }}>
+            <div className="section-label">Upload Recorded Audio (.wav, .mp3, .webm, .m4a, .ogg)</div>
+            <div className="row-actions" style={{ alignItems: 'center', marginTop: '0.5rem' }}>
+              <input
+                ref={fileInputRef}
+                id="audio-upload-input"
+                type="file"
+                accept="audio/*,.wav,.mp3,.webm,.m4a,.ogg"
+                onChange={handleAudioFileChange}
+                style={{ maxWidth: '100%' }}
+              />
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={audioBusy || !selectedAudioFile}
+                onClick={handleAnalyzeAudioUpload}
+              >
+                <Upload size={16} />
+                {audioBusy ? 'Transcribing & Analyzing...' : 'Analyze Uploaded Audio'}
+              </button>
+            </div>
+            {selectedAudioFile && (
+              <p className="muted" style={{ fontSize: '0.8rem', marginTop: '0.4rem', marginBottom: 0, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <FileAudio size={14} />
+                Selected: {selectedAudioFile.name} ({Math.max(1, Math.round(selectedAudioFile.size / 1024))} KB)
+              </p>
+            )}
+          </div>
         </div>
 
-        {/* Manual Text Input & Demo Transcript */}
+        {/* Manual Text Input & Sample Conversations */}
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Conversation Text &amp; Demo Transcript</h3>
+          <h3 style={{ marginTop: 0 }}>Conversation Text &amp; Sample Cases</h3>
           <p className="muted" style={{ marginTop: 0 }}>
-            Paste a call transcript, WhatsApp message, or select a demo case to analyze.
+            Paste a call transcript, WhatsApp/SMS message, or select a sample case to test real AI detection.
           </p>
 
           <div className="demo-chips" style={{ marginBottom: '0.85rem' }}>
-            {DEMO_TRANSCRIPTS.map((sample) => (
+            {SAMPLE_CONVERSATIONS.map((sample) => (
               <button
                 key={sample.label}
                 type="button"
