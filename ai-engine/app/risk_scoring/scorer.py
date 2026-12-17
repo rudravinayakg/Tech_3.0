@@ -47,6 +47,18 @@ def compute_risk_assessment(
                     "Report suspicious impersonation attempts at https://cybercrime.gov.in/ or helpline 1930.",
                 ],
             )
+        if any("ambiguous or insufficient context" in s.lower() for s in context_signals):
+            return (
+                22,
+                "Low",
+                False,
+                "Uncertain / insufficient context: generic verification or urgency phrasing without explicit fraud demands. Verify independently.",
+                [],
+                [
+                    "Context is insufficient to confirm fraud or safety.",
+                    "Verify the request independently via official app, website, or branch before acting.",
+                ],
+            )
         return (
             5,
             "Low",
@@ -99,9 +111,12 @@ def compute_risk_assessment(
         synergy_bonus = 0
 
     risk_score = int(round(weighted_sum + synergy_bonus))
-    # Ensure a single confirmed high-severity threat (e.g., CBI claim or OTP demand) is at least Medium (>= 35)
+    # Ensure a single confirmed high-severity threat or direct coercion/isolation pattern is at least Medium (>= 32)
+    has_non_financial_coercion = bool(category_keys & {"psychological_coercion", "social_isolation_instruction", "call_isolation_instruction", "video_surveillance_coercion"})
     if has_high_severity_category and not is_educational:
         risk_score = max(35, risk_score)
+    elif has_non_financial_coercion and not is_educational:
+        risk_score = max(32, risk_score)
     risk_score = max(0, min(100, risk_score))
 
     categories_out.sort(key=lambda c: c.confidence, reverse=True)
@@ -116,6 +131,14 @@ def compute_risk_assessment(
         risk_level = "Medium"
         is_coercion = True
         summary = f"Suspicious signal detected ({top_labels}). Verify independently."
+        actions = MEDIUM_RISK_ACTIONS
+    elif category_keys == {"bank_verification_scam"}:
+        risk_level = "Low"
+        is_coercion = False
+        summary = (
+            "Bank/KYC alert cue detected without credential or payment demand. "
+            "Bank warnings alone do not prove fraud—check directly in your official bank app or branch."
+        )
         actions = MEDIUM_RISK_ACTIONS
     else:
         risk_level = "Low"

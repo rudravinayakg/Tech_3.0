@@ -41,7 +41,7 @@ export default function Header({ title, onOpenMenu }) {
           </span>
         )}
 
-        <span className={`pill ${protectionOn ? 'pill-active' : 'pill-safe'}`}>
+        <span className={`pill ${protectionOn || isHighRisk ? 'pill-active' : 'pill-safe'}`}>
           {protectionOn ? (
             <>
               <Radio size={14} className="pulse-icon" />

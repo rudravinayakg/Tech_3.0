@@ -4,9 +4,43 @@ from typing import Any, Dict, List
 from app.detection.context_analyzer import analyze_context
 from app.detection.evidence_extractor import extract_sentence_evidence, format_threat_evidence
 from app.detection.nlp_classifier import predict_nlp_signal
-from app.detection.rules import THREAT_CATEGORIES
+from app.detection.rules import CategorySpec, THREAT_CATEGORIES
 from app.preprocessing.sentence_splitter import chunk_sentences, split_sentences
 from app.preprocessing.text_cleaner import MAX_INPUT_CHARS, clean_text
+
+_ML_BACKUP_SPEC = CategorySpec(
+    category="ml_semantic_coercion",
+    canonical_category="psychological_pressure",
+    label="ML-Assisted Coercive Pattern",
+    base_weight=24,
+    severity="high",
+    requires_coercive_context=True,
+    patterns=[],
+    explanation="Flagged by the local word+char+context NLP classifier based on coercion similarity despite non-standard phrasing.",
+)
+
+
+def _derive_approach_stages(raw_detections: List[Dict[str, Any]]) -> List[str]:
+    """Map detected categories onto the 8 digital-arrest scam approach stages (Section 5 A-H)."""
+    cats = {d["spec"].category for d in raw_detections}
+    stages: List[str] = []
+    if cats & {"police_govt_impersonation", "cbi_ed_authority_claim", "bank_verification_scam"}:
+        stages.append("authority_establishment")
+    if cats & {"arrest_imprisonment_threat", "bank_verification_scam", "psychological_coercion"}:
+        stages.append("fear_creation")
+    if cats & {"social_isolation_instruction", "call_isolation_instruction"}:
+        stages.append("isolation")
+    if cats & {"call_isolation_instruction", "psychological_coercion"}:
+        stages.append("control")
+    if "financial_demand" in cats:
+        stages.append("financial_pressure")
+    if "credential_otp_request" in cats:
+        stages.append("credential_theft")
+    if "urgency_intimidation" in cats:
+        stages.append("urgency")
+    if "video_surveillance_coercion" in cats:
+        stages.append("surveillance_intimidation")
+    return stages
 
 RULE_STRENGTH_DISCLAIMER = (
     "Rule strength values (0.0-1.0) and local TF-IDF scores are decision-support signals, "
@@ -125,15 +159,47 @@ def detect_scam(text: object) -> Dict[str, Any]:
     chunks = chunk_sentences(sentences)
 
     raw_detections, context_signals = analyze_context(cleaned)
-    detected_threats = format_threat_evidence(raw_detections)
     nlp_signal = predict_nlp_signal(cleaned)
 
     is_ambiguous = any("ambiguous or insufficient context" in s.lower() for s in context_signals)
+    has_non_coercive_frame = any(
+        k in s.lower()
+        for s in context_signals
+        for k in ("reporting", "quoted", "hypothetical", "fictional", "educational", "negated", "benign personal")
+    )
+
+    # Semantic ML backup: catch genuine unseen coercion phrasing missed by regex rules,
+    # strictly gated against benign/reported/quoted/negated/ambiguous frames.
+    if (
+        not raw_detections
+        and not is_ambiguous
+        and not has_non_coercive_frame
+        and nlp_signal.get("available")
+        and nlp_signal.get("predicted_label") == "suspicious"
+    ):
+        probs = nlp_signal.get("probabilities", {})
+        p_susp = float(probs.get("suspicious", 0.0))
+        p_norm = float(probs.get("normal", 0.0))
+        if p_susp >= 0.72 and (p_susp - p_norm) >= 0.30:
+            raw_detections.append(
+                {
+                    "spec": _ML_BACKUP_SPEC,
+                    "confidence": round(min(0.85, p_susp), 2),
+                    "matchedPhrases": [sentences[0][:120] if sentences else cleaned[:120]],
+                    "sentenceReferences": [{"sentence_index": 1, "sentence": sentences[0]}] if sentences else [],
+                }
+            )
+            context_signals = list(context_signals) + [
+                f"Improved NLP classifier identified suspicious coercion semantics (score {p_susp:.2f}) not matched by literal rules."
+            ]
+
+    detected_threats = format_threat_evidence(raw_detections)
     strong_threats = [t for t in detected_threats if t["category"] != "urgency_manipulation"]
 
     if is_ambiguous and not strong_threats:
         overall_assessment = "uncertain"
         detected_threats = []
+        raw_detections = []
     elif detected_threats:
         overall_assessment = "suspicious"
     else:
@@ -143,11 +209,13 @@ def detect_scam(text: object) -> Dict[str, Any]:
     is_reported_incident = any("reported suspicious incident" in s.lower() for s in context_signals)
     is_negated = any("negated" in s.lower() for s in context_signals)
     is_directed = any("direct first/second-person" in s.lower() for s in context_signals) and bool(detected_threats)
+    approach_stages = _derive_approach_stages(raw_detections) if overall_assessment == "suspicious" else []
     conversation_context = {
         "is_quoted": is_quoted,
         "is_reported_incident": is_reported_incident,
         "is_negated": is_negated,
         "is_directed_at_recipient": is_directed,
+        "approach_stages": approach_stages,
     }
 
     if nlp_signal.get("available") and nlp_signal.get("predicted_label") != overall_assessment:
@@ -163,6 +231,7 @@ def detect_scam(text: object) -> Dict[str, Any]:
         "recommended_action": _recommended_action_for(overall_assessment, is_reported_incident=is_reported_incident),
         "context_signals": context_signals,
         "nlp_prediction": nlp_signal,
+        "_raw_detections": raw_detections,
         "metadata": {
             "truncated": truncated,
             "max_input_chars": MAX_INPUT_CHARS,

@@ -8,24 +8,24 @@ from app.preprocessing.sentence_splitter import chunk_sentences, split_sentences
 
 # Direct 1st-person claims or 2nd-person coercive commands/threats directed at the recipient
 _DIRECT_COERCION_RE = re.compile(
-    r"\b(?:i am|this is|we are|calling from|you must|you have to|you will|u will|you are|your account|your bank account|your aadhaar|your pan|your identity|your family|share|tell me|give me|read out|provide|enter|what is|transfer|send|pay|deposit|wire|move|complete (?:this )?verification|do not|don't|never|stay on|obey|act before|or you will|or u will|or else|unless you|se bol raha|bol raha hoon|turant|abhi ke abhi|bhejo|batao|mat batana|mat katna|ho jaoge|jana padega)\b",
+    r"\b(?:i am|this is|we are|calling from|you must|you have to|you will|u will|you are|you cannot|your account|your bank account|your aadhaar|your pan|your identity|your funds|your money|your debit card|your every action|against you|share|tell me|give me|read out|provide|enter|what is|transfer|send|pay|deposit|wire|move|complete (?:this )?(?:verification|process)|do not|don't|never|stay on|remain on|obey|follow our|act before|act now|nobody can|or you will|or u will|or else|unless you|if you disconnect|if you tell|if you refuse|se bol raha|bol raha hoon|turant|abhi ke abhi|bhejo|batao|mat batana|mat katna|ho jaoge|jana padega)\b",
     re.IGNORECASE,
 )
 
 # Negated financial/credential instructions or Hinglish protective advice
 _NEGATED_DEMAND_RE = re.compile(
-    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid)\s+(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose)\b.{0,35}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details)\b|\b(?:did\s+not|didn'?t|never)\s+(?:ask\s+for|demand|request|take)\s+(?:any\s+)?(?:money|funds|otp|pin|password|cvv|credentials)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana)\b)",
+    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid)\s+(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose)\b.{0,45}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details|police|officers?|people)\b|\b(?:did\s+not|didn'?t|never)\s+(?:ask\s+for|demand|request|take)\s+(?:any\s+)?(?:money|funds|otp|pin|password|cvv|credentials)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana)\b)",
     re.IGNORECASE,
 )
 
 _PROTECTIVE_ADVICE_RE = re.compile(
-    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|if\s+(?:a\s+caller|someone|anyone)\s+threatens.{0,60}\b(?:hang\s+up|dial\s+1930|report)|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm|call\s+karke\s+confirm\s+karo)\b",
+    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|if\s+(?:a\s+caller|someone|anyone)\s+threatens.{0,60}\b(?:hang\s+up|dial\s+1930|report|verify\s+independently)|contact\s+your\s+bank\s+using\s+its\s+official\s+number|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm|call\s+karke\s+confirm\s+karo)\b",
     re.IGNORECASE,
 )
 
 # Third-person past reporting or ordinary personal statements
 _REPORTING_CONTEXT_RE = re.compile(
-    r"\b(?:yesterday|last week|last year|news|newspaper|journalist|according to|read an article|robbery|highway theft|thief|arrested a criminal|two suspects|suspect was|suspects were|adjourned|hearing|studying criminal law|going to the police station to file a complaint|visited the bank branch|asked\s+my\s+(?:father|mother|uncle|brother|sister|friend)\s+to|received a (?:suspicious )?message claiming to be from)\b",
+    r"\b(?:yesterday|last week|last year|news|newspaper|journalist|according to|read an article|published a report|robbery|highway theft|thief|arrested a criminal|arrested a suspect|two suspects|suspect was|suspects were|adjourned|hearing|studying criminal law|works at a police station|police clearance certificate|going to the police station to file a complaint|visited the bank branch|completed my kyc verification at the branch|contacted customer care about my (?:debit|credit) card|entered the wrong password|asked\s+my\s+(?:father|mother|uncle|brother|sister|friend)\s+to|received a (?:suspicious )?message claiming to be from)\b",
     re.IGNORECASE,
 )
 
@@ -49,13 +49,13 @@ _QUOTED_SPEECH_RE = re.compile(
 
 # Reported third-person scam incident (user describing a suspicious call/attempt they received)
 _REPORTED_SCAM_INCIDENT_RE = re.compile(
-    r"(?:\b(?:someone|a\s+caller|caller|they)\s+(?:called|messaged|texted)\s+(?:me|my\s+\w+)\s+(?:pretending|claiming)\b|\bpretending\s+to\s+be\s+(?:a\s+)?(?:police|cbi|ed|cyber\s*crime|bank|government)\b|\bthreatened\s+to\s+arrest\s+(?:me|him|her|them|us)\b|\b(?:asked|told|forced)\s+me\s+to\s+(?:transfer|send|pay)\s+(?:money|funds|₹?\d+)\b)",
+    r"(?:\b(?:someone|a\s+caller|caller|they)\s+(?:called|messaged|texted)\s+(?:me|my\s+\w+)\s+(?:pretending|claiming)\b|\bpretending\s+to\s+be\s+(?:a\s+)?(?:police|cbi|ed|cyber\s*crime|bank|government)\b|\b(?:a\s+)?(?:fake\s+(?:bank\s+employee|police(?:\s+officer)?|cbi(?:\s+officer)?|ed(?:\s+officer)?|officer)|scammer|fraudster|imposter)\s+(?:asked|demanded|told|called|threatened|tried)\b|\bthreatened\s+to\s+(?:arrest|freeze|block)\s+(?:me|my\s+\w+|him|her|them|us)\b|\b(?:asked|told|forced)\s+me\s+(?:for\s+(?:my\s+)?(?:otp|pin)|to\s+(?:transfer|send|pay)\s+(?:money|funds|₹?\d+))\b)",
     re.IGNORECASE,
 )
 
 # Hypothetical examples
 _HYPOTHETICAL_CONTEXT_RE = re.compile(
-    r"\b(?:a\s+(?:scammer|fraudster)\s+(?:might|may|could|would)\s+say|for\s+example\s*,|imagine\s+if|suppose\s+a\s+(?:scammer|fraudster)|what\s+if\s+someone)\b",
+    r"\b(?:a\s+(?:scammer|fraudster)\s+(?:might|may|could|would)\s+say|for\s+example\s*,|imagine\s+(?:if|a\s+caller)|suppose\s+a\s+(?:scammer|fraudster)|what\s+if\s+someone)\b",
     re.IGNORECASE,
 )
 
@@ -67,13 +67,13 @@ _FICTIONAL_CONTEXT_RE = re.compile(
 
 # Educational / anti-scam awareness discussions
 _EDUCATIONAL_CONTEXT_RE = re.compile(
-    r"\b(?:digital\s+arrest\s+scams\s+use|beware\s+of|scammers\s+(?:often|may|will)|explained\s+how\s+scammers|seminar|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|safety\s+(?:tip|awareness)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam)\b",
+    r"\b(?:digital\s+arrest\s+scams\s+use|beware\s+of|scammers\s+(?:often|may|will)|explained\s+how\s+scammers|studying\s+how\s+(?:fraudsters|scammers)|seminar|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|safety\s+(?:tip|awareness)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam)\b",
     re.IGNORECASE,
 )
 
 # Generic ambiguous cues that lack sufficient context on their own
 _AMBIGUOUS_CUE_RE = re.compile(
-    r"\b(?:verify\s+your\s+details|account\s+verification\s+is\s+pending|update\s+your\s+profile|bank\s+profile\s+update|pending\s+verification|urgently|urgent:|account\s+issue|call\s+me\s+back|call\s+our\s+desk|please\s+respond|held\s+at\s+customs|shipment(?:\s+reference)?|contact\s+(?:our\s+desk|this\s+office)|for\s+clearance|final\s+reminder|important\s+legal\s+document)\b",
+    r"\b(?:verify\s+your\s+details|verify\s+your\s+identity|account\s+verification\s+(?:is\s+pending|status)|complete\s+this\s+process|update\s+your\s+profile|bank\s+profile\s+update|pending\s+verification|urgently|urgent:|account\s+issue|call\s+me\s+back|call\s+our\s+(?:desk|helpline(?:\s+desk)?)|please\s+respond|held\s+at\s+customs|shipment(?:\s+reference)?|contact\s+(?:our\s+desk|this\s+office)|for\s+clearance|final\s+reminder|important\s+legal\s+document)\b",
     re.IGNORECASE,
 )
 

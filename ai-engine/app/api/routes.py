@@ -36,10 +36,9 @@ def analyze_text(payload: AnalyzeTextRequest):
     bounded_text = cleaned[:MAX_INPUT_CHARS]
     phase2_result = detect_scam(bounded_text)
 
-    raw_detections, context_signals = analyze_context(bounded_text)
+    raw_detections = phase2_result.get("_raw_detections", [])
+    context_signals = phase2_result["context_signals"]
     is_uncertain = phase2_result["overall_assessment"] == "uncertain"
-    if is_uncertain:
-        raw_detections = []
 
     risk_score, risk_level, is_coercion, summary, categories, actions = compute_risk_assessment(
         raw_detections, context_signals
