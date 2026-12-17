@@ -3,7 +3,7 @@ import ThreatChart from '../components/ThreatChart';
 import { useShield } from '../context/ShieldContext';
 
 export default function RiskAnalysisPage() {
-  const { latestAnalysis, alerts } = useShield();
+  const { latestAnalysis, alerts, acknowledgeAlertItem } = useShield();
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -54,9 +54,23 @@ export default function RiskAnalysisPage() {
                   background: 'rgba(239, 68, 68, 0.08)'
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <strong style={{ color: '#fca5a5' }}>{a.title}</strong>
-                  <span className="badge badge-high">Score {a.riskScore}/100</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span className="badge badge-high">Score {a.riskScore}/100</span>
+                    {!a.acknowledged ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                        onClick={() => acknowledgeAlertItem(a.id || a._id)}
+                      >
+                        Acknowledge
+                      </button>
+                    ) : (
+                      <span className="badge badge-low">Reviewed</span>
+                    )}
+                  </div>
                 </div>
                 <div className="muted" style={{ marginTop: '0.3rem' }}>
                   {(a.detectedLabels || []).join(' • ')}

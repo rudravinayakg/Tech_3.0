@@ -14,13 +14,25 @@ async function startServer() {
   const app = createApp();
   const server = http.createServer(app);
 
+  const configuredOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const io = new Server(server, {
     cors: {
-      origin: (process.env.FRONTEND_ORIGIN || 'http://localhost:5173')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      methods: ['GET', 'POST', 'PATCH', 'DELETE']
+      origin: (origin, callback) => {
+        if (!origin || configuredOrigins.includes(origin)) return callback(null, true);
+        if (
+          process.env.NODE_ENV !== 'production' &&
+          /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)
+        ) {
+          return callback(null, true);
+        }
+        return callback(new Error('Origin not allowed'));
+      },
+      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      credentials: true
     }
   });
 

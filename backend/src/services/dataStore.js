@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { isUsingMemoryDb } from '../config/db.js';
 import { User } from '../models/User.js';
 import { Session } from '../models/Session.js';
@@ -5,6 +6,10 @@ import { Incident } from '../models/Incident.js';
 import { Alert } from '../models/Alert.js';
 import { TrustedContact } from '../models/TrustedContact.js';
 import { makeId, memoryStore } from '../models/memoryStore.js';
+
+function isValidObjectId(id) {
+  return Boolean(id && mongoose.Types.ObjectId.isValid(String(id)));
+}
 
 function normalizeDoc(doc) {
   if (!doc) return null;
@@ -70,6 +75,7 @@ export const dataStore = {
       session.endedAt = new Date().toISOString();
       return session;
     }
+    if (!isValidObjectId(sessionId)) return null;
     const updated = await Session.findOneAndUpdate(
       { _id: sessionId, userId },
       { status: 'stopped', endedAt: new Date() },
@@ -89,6 +95,7 @@ export const dataStore = {
       session.maxRiskScore = Math.max(session.maxRiskScore || 0, riskScore);
       return session;
     }
+    if (!isValidObjectId(sessionId)) return null;
     const session = await Session.findOne({ _id: sessionId, userId });
     if (!session) return null;
     session.transcriptHistory.push({ text, riskScore, timestamp: new Date() });
@@ -109,7 +116,11 @@ export const dataStore = {
       memoryStore.incidents.unshift(inc);
       return inc;
     }
-    return normalizeDoc(await Incident.create(payload));
+    const cleanPayload = { ...payload };
+    if (cleanPayload.sessionId && !isValidObjectId(cleanPayload.sessionId)) {
+      delete cleanPayload.sessionId;
+    }
+    return normalizeDoc(await Incident.create(cleanPayload));
   },
 
   async listIncidents(userId) {
@@ -132,6 +143,7 @@ export const dataStore = {
       inc.preservedForReport = true;
       return inc;
     }
+    if (!isValidObjectId(incidentId)) return null;
     const updated = await Incident.findOneAndUpdate(
       { _id: incidentId, userId },
       { callerInfo, platform, notes, preservedForReport: true },
@@ -172,6 +184,7 @@ export const dataStore = {
       alert.acknowledged = true;
       return alert;
     }
+    if (!isValidObjectId(alertId)) return null;
     return normalizeDoc(
       await Alert.findOneAndUpdate({ _id: alertId, userId }, { acknowledged: true }, { new: true })
     );
@@ -212,6 +225,7 @@ export const dataStore = {
       memoryStore.contacts.splice(idx, 1);
       return true;
     }
+    if (!isValidObjectId(contactId)) return false;
     const res = await TrustedContact.deleteOne({ _id: contactId, userId });
     return res.deletedCount > 0;
   }

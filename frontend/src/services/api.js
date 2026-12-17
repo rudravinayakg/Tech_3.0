@@ -1,4 +1,10 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = fn;
+}
 
 function getHeaders(token, isJson = true) {
   const headers = {};
@@ -8,10 +14,21 @@ function getHeaders(token, isJson = true) {
 }
 
 async function request(path, options = {}) {
-  const res = await fetch(`${API_BASE}${path}`, options);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, options);
+  } catch {
+    throw new Error('Cannot reach backend server. Ensure the Node.js backend is running on port 5000.');
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data.error || data.detail || `Request failed (${res.status})`);
+    if (res.status === 401 && unauthorizedHandler && !path.startsWith('/api/auth/')) {
+      unauthorizedHandler();
+    }
+    const err = new Error(data.error || data.detail || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }

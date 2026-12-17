@@ -4,11 +4,15 @@ import { useShield } from '../context/ShieldContext';
 export default function ProtectionToggle() {
   const { protectionOn, toggleProtection, activeSession } = useShield();
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const handleToggle = async () => {
     setBusy(true);
+    setError('');
     try {
       await toggleProtection();
+    } catch (err) {
+      setError(err.message || 'Failed to update protection state.');
     } finally {
       setBusy(false);
     }
@@ -25,6 +29,7 @@ export default function ProtectionToggle() {
             ? `Monitoring session active (${activeSession?.id || activeSession?._id || 'live'}). Explicit permission mode.`
             : 'Turn Protection ON when starting a supervised session or analyzing suspicious calls/messages.'}
         </p>
+        {error && <p style={{ color: '#f87171', margin: '0.4rem 0 0', fontSize: '0.85rem' }}>{error}</p>}
       </div>
       <button
         type="button"

@@ -15,6 +15,7 @@ export default function MonitorPage() {
   const {
     analyzeTextSubmission,
     analyzeAudioSubmission,
+    ensureActiveSession,
     latestAnalysis,
     transcriptFeed
   } = useShield();
@@ -57,6 +58,17 @@ export default function MonitorPage() {
       }
     }
   });
+
+  const handleStartMic = async () => {
+    setError('');
+    setStatusMsg('');
+    try {
+      await ensureActiveSession('microphone');
+    } catch {
+      // allow microphone capture even if session creation warns
+    }
+    await startRecording();
+  };
 
   const handleAnalyzeText = async (e) => {
     e.preventDefault();
@@ -189,7 +201,7 @@ export default function MonitorPage() {
 
           <div className="row-actions" style={{ marginBottom: '1rem' }}>
             {!isRecording ? (
-              <button type="button" className="btn btn-success" onClick={startRecording}>
+              <button type="button" className="btn btn-success" onClick={handleStartMic}>
                 Grant Mic & Start Monitoring
               </button>
             ) : (

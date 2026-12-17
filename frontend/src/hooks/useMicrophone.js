@@ -18,19 +18,24 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
   const recognitionRef = useRef(null);
   const stopLevelMonitorRef = useRef(null);
   const liveTextRef = useRef('');
+  const isRecordingRef = useRef(false);
+  const onTranscriptChunkRef = useRef(onTranscriptChunk);
+  const onAudioReadyRef = useRef(onAudioReady);
 
   useEffect(() => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    setSpeechSupported(Boolean(SR));
-    return () => {
-      stopRecording();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    onTranscriptChunkRef.current = onTranscriptChunk;
+  }, [onTranscriptChunk]);
+
+  useEffect(() => {
+    onAudioReadyRef.current = onAudioReady;
+  }, [onAudioReady]);
 
   const stopRecording = useCallback(() => {
+    isRecordingRef.current = false;
+
     if (recognitionRef.current) {
       try {
+        recognitionRef.current.onend = null;
         recognitionRef.current.stop();
       } catch {
         // ignore
@@ -56,10 +61,18 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
     setIsRecording(false);
   }, []);
 
+  useEffect(() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    setSpeechSupported(Boolean(SR));
+    return () => {
+      stopRecording();
+    };
+  }, [stopRecording]);
+
   const startRecording = useCallback(async () => {
     setError('');
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Microphone capture is not supported in this browser.');
+      setError('Microphone capture is not supported in this browser (requires HTTPS or localhost).');
       return false;
     }
 
@@ -70,6 +83,7 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
       chunksRef.current = [];
       liveTextRef.current = '';
       setLiveSpeechText('');
+      isRecordingRef.current = true;
 
       stopLevelMonitorRef.current = createAudioLevelMonitor(stream, setAudioLevel);
 
@@ -83,10 +97,10 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
       };
 
       recorder.onstop = () => {
-        if (chunksRef.current.length > 0 && onAudioReady) {
+        if (chunksRef.current.length > 0 && onAudioReadyRef.current) {
           const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
           const file = new File([blob], `mic-session-${Date.now()}.webm`, { type: blob.type });
-          onAudioReady(file, liveTextRef.current);
+          onAudioReadyRef.current(file, liveTextRef.current);
         }
       };
 
@@ -106,20 +120,30 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
           for (let i = 0; i < event.results.length; i += 1) {
             const seg = event.results[i][0].transcript;
             full += `${seg} `;
-            if (event.results[i].isFinal) {
+            if (event.results[i].isFinal && i >= event.resultIndex) {
               latestFinal = seg.trim();
             }
           }
           const cleanFull = full.trim();
           liveTextRef.current = cleanFull;
           setLiveSpeechText(cleanFull);
-          if (latestFinal && onTranscriptChunk) {
-            onTranscriptChunk(latestFinal);
+          if (latestFinal && onTranscriptChunkRef.current) {
+            onTranscriptChunkRef.current(latestFinal);
           }
         };
 
         recognition.onerror = () => {
           // SpeechRecognition may pause on silence; MediaRecorder still captures audio
+        };
+
+        recognition.onend = () => {
+          if (isRecordingRef.current && recognitionRef.current === recognition) {
+            try {
+              recognition.start();
+            } catch {
+              // ignore restart error if mic already closed
+            }
+          }
         };
 
         recognition.start();
@@ -129,11 +153,12 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
       setIsRecording(true);
       return true;
     } catch (err) {
+      isRecordingRef.current = false;
       setPermissionState('denied');
       setError(err.message || 'Microphone permission was denied.');
       return false;
     }
-  }, [onAudioReady, onTranscriptChunk]);
+  }, []);
 
   return {
     permissionState,

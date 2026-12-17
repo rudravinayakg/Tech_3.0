@@ -14,15 +14,27 @@ import { isUsingMemoryDb } from './config/db.js';
 export function createApp() {
   const app = express();
 
-  const allowedOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173')
+  const configuredOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const corsOrigin = (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (configuredOrigins.includes(origin)) return callback(null, true);
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)
+    ) {
+      return callback(null, true);
+    }
+    return callback(new Error(`Origin ${origin} not allowed by CORS`));
+  };
+
   app.use(helmet({ crossOriginResourcePolicy: false }));
   app.use(
     cors({
-      origin: allowedOrigins,
+      origin: corsOrigin,
       credentials: true
     })
   );

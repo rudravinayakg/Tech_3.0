@@ -1,16 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, setUnauthorizedHandler } from '../services/api';
 import { connectSocket, disconnectSocket } from '../services/socket';
 import { useNotifications } from '../hooks/useNotifications';
 
 const ShieldContext = createContext(null);
 
-export function ShieldProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem('cs_token') || '');
-  const [user, setUser] = useState(() => {
+function readStoredUser() {
+  try {
     const raw = localStorage.getItem('cs_user');
     return raw ? JSON.parse(raw) : null;
-  });
+  } catch {
+    return null;
+  }
+}
+
+export function ShieldProvider({ children }) {
+  const [token, setToken] = useState(() => localStorage.getItem('cs_token') || '');
+  const [user, setUser] = useState(readStoredUser);
   const [protectionOn, setProtectionOn] = useState(false);
   const [activeSession, setActiveSession] = useState(null);
   const [latestAnalysis, setLatestAnalysis] = useState(null);
@@ -21,6 +27,27 @@ export function ShieldProvider({ children }) {
   const [incidents, setIncidents] = useState([]);
 
   const { permission: notifPermission, enableNotifications, notifyScam } = useNotifications();
+
+  const logout = useCallback(() => {
+    localStorage.removeItem('cs_token');
+    localStorage.removeItem('cs_user');
+    setToken('');
+    setUser(null);
+    setProtectionOn(false);
+    setActiveSession(null);
+    setAlerts([]);
+    setContacts([]);
+    setIncidents([]);
+    setLatestAnalysis(null);
+    setTranscriptFeed([]);
+    setActiveWarning(null);
+    disconnectSocket();
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(logout);
+    return () => setUnauthorizedHandler(null);
+  }, [logout]);
 
   const refreshData = useCallback(async (authToken) => {
     if (!authToken) return;
@@ -34,7 +61,7 @@ export function ShieldProvider({ children }) {
       setContacts(contactsRes.contacts || []);
       setIncidents(incidentsRes.incidents || []);
     } catch {
-      // ignore initial load errors
+      // 401 is handled globally via setUnauthorizedHandler
     }
   }, []);
 
@@ -55,7 +82,6 @@ export function ShieldProvider({ children }) {
       if (payload.analysis) {
         setLatestAnalysis(payload.analysis);
       }
-      refreshData(token);
     });
 
     sock.on('alert:triggered', (payload) => {
@@ -79,25 +105,27 @@ export function ShieldProvider({ children }) {
     setUser(authData.user);
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('cs_token');
-    localStorage.removeItem('cs_user');
-    setToken('');
-    setUser(null);
-    setProtectionOn(false);
-    setActiveSession(null);
-    disconnectSocket();
-  }, []);
-
-  const toggleProtection = useCallback(async () => {
-    if (!token) return;
-    if (!protectionOn) {
+  const ensureActiveSession = useCallback(
+    async (sourceType = 'microphone') => {
+      if (!token) return null;
+      if (activeSession?.id || activeSession?._id) {
+        return activeSession;
+      }
       const res = await api.startSession(token, {
-        sourceType: 'microphone',
+        sourceType,
         deviceInfo: navigator.userAgent.slice(0, 80)
       });
       setActiveSession(res.session);
       setProtectionOn(true);
+      return res.session;
+    },
+    [token, activeSession]
+  );
+
+  const toggleProtection = useCallback(async () => {
+    if (!token) return;
+    if (!protectionOn) {
+      await ensureActiveSession('microphone');
     } else {
       if (activeSession?.id || activeSession?._id) {
         await api.stopSession(token, activeSession.id || activeSession._id).catch(() => {});
@@ -105,7 +133,7 @@ export function ShieldProvider({ children }) {
       setActiveSession(null);
       setProtectionOn(false);
     }
-  }, [token, protectionOn, activeSession]);
+  }, [token, protectionOn, activeSession, ensureActiveSession]);
 
   const analyzeTextSubmission = useCallback(
     async (text, source = 'text_input') => {
@@ -147,6 +175,15 @@ export function ShieldProvider({ children }) {
     [token, activeSession, refreshData]
   );
 
+  const acknowledgeAlertItem = useCallback(
+    async (alertId) => {
+      if (!token) return;
+      await api.acknowledgeAlert(token, alertId);
+      await refreshData(token);
+    },
+    [token, refreshData]
+  );
+
   return (
     <ShieldContext.Provider
       value={{
@@ -156,12 +193,14 @@ export function ShieldProvider({ children }) {
         logout,
         protectionOn,
         toggleProtection,
+        ensureActiveSession,
         activeSession,
         latestAnalysis,
         transcriptFeed,
         alerts,
         activeWarning,
         setActiveWarning,
+        acknowledgeAlertItem,
         contacts,
         incidents,
         refreshData: () => refreshData(token),

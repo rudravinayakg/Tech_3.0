@@ -51,7 +51,17 @@ coercion-shield/
 
 ## Quick Start (All 3 Modules)
 
-### 1. Python AI Service (`http://localhost:8000`)
+### Option A: One-Command Launch (Recommended for Team)
+```powershell
+cd coercion-shield
+.\setup.ps1      # First-time setup (creates .env files, venv, npm installs)
+.\start-dev.ps1  # Starts AI Engine (:8000), Backend (:5000), and Frontend (:5173)
+```
+*(macOS/Linux teammates can run `./start-dev.sh`.)*
+
+### Option B: Run Each Module Independently
+
+#### 1. Python AI Service (`http://localhost:8000`)
 ```bash
 cd ai-engine
 python -m venv .venv
@@ -61,7 +71,7 @@ cp .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. Node.js Backend (`http://localhost:5000`)
+#### 2. Node.js Backend (`http://localhost:5000`)
 ```bash
 cd backend
 npm install
@@ -69,7 +79,7 @@ cp .env.example .env
 npm run dev
 ```
 
-### 3. React PWA Frontend (`http://localhost:5173`)
+#### 3. React PWA Frontend (`http://localhost:5173`)
 ```bash
 cd frontend
 npm install
