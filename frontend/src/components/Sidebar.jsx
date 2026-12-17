@@ -6,6 +6,7 @@ import {
   BrainCircuit,
   Users,
   FileText,
+  PhoneOff,
   Settings,
   LogOut,
   X,
@@ -17,13 +18,14 @@ const NAV_ITEMS = [
   { to: '/', label: 'Home Dashboard', icon: LayoutDashboard, end: true },
   { to: '/monitoring', label: 'Live Monitoring', icon: Mic },
   { to: '/risk-detection', label: 'AI Risk Detection', icon: BrainCircuit },
+  { to: '/spam-calls', label: 'Spam Call History', icon: PhoneOff, showSpamBadge: true },
   { to: '/contacts', label: 'Trusted Contacts', icon: Users },
   { to: '/reports', label: 'Report Assistance', icon: FileText },
   { to: '/about', label: 'About & Settings', icon: Settings },
 ];
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user, protectionOn, logout } = useShield();
+  const { user, protectionOn, spamCallsDetected, logout } = useShield();
 
   return (
     <>
@@ -57,7 +59,7 @@ export default function Sidebar({ isOpen, onClose }) {
         </div>
 
         <nav className="sidebar-nav">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          {NAV_ITEMS.map(({ to, label, icon: Icon, end, showSpamBadge }) => (
             <NavLink
               key={to}
               to={to}
@@ -66,7 +68,10 @@ export default function Sidebar({ isOpen, onClose }) {
               className={({ isActive }) => `sidebar-link ${isActive ? 'sidebar-link-active' : ''}`}
             >
               <Icon size={18} />
-              <span>{label}</span>
+              <span style={{ flex: 1 }}>{label}</span>
+              {showSpamBadge && spamCallsDetected > 0 && (
+                <span className="nav-red-badge">{spamCallsDetected}</span>
+              )}
             </NavLink>
           ))}
         </nav>

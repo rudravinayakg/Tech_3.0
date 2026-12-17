@@ -10,6 +10,9 @@ import {
   Lightbulb,
   ArrowRight,
   UserCheck,
+  PhoneIncoming,
+  PhoneOff,
+  ShieldAlert,
 } from 'lucide-react';
 import StatCard from '../components/StatCard';
 import { useShield } from '../context/ShieldContext';
@@ -31,6 +34,12 @@ export default function Dashboard() {
     contacts,
     alerts,
     latestAnalysis,
+    spamCallHistory,
+    totalCallsChecked,
+    spamCallsDetected,
+    safeCallersCount,
+    highRiskCallersCount,
+    simulateIncomingCall,
   } = useShield();
 
   return (
@@ -189,6 +198,121 @@ export default function Dashboard() {
               <li key={tip}>{tip}</li>
             ))}
           </ul>
+        </div>
+      </div>
+
+      {/* Spam Call Detection & Simulation Section */}
+      <div className="card">
+        <div className="card-header-row">
+          <div>
+            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <PhoneOff size={19} style={{ color: '#dc2626' }} />
+              Spam Call Detection &amp; Alert System
+            </h3>
+            <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.86rem' }}>
+              Simulated incoming-call screening (DEMO). Native Android overlay requires Android
+              CallScreeningService.
+            </p>
+          </div>
+          <div className="row-actions">
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => simulateIncomingCall('spam')}
+            >
+              <PhoneIncoming size={16} />
+              Simulate Incoming Call
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => simulateIncomingCall('safe')}
+            >
+              Demo: Safe Caller
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => simulateIncomingCall('suspicious')}
+            >
+              Demo: Suspicious
+            </button>
+          </div>
+        </div>
+
+        <div className="grid-4" style={{ marginTop: '1rem' }}>
+          <StatCard
+            title="Incoming Calls Checked"
+            value={totalCallsChecked}
+            subtitle="Total caller lookups"
+            icon={PhoneIncoming}
+            tone="navy"
+          />
+          <StatCard
+            title="Spam Calls Detected"
+            value={spamCallsDetected}
+            subtitle="Confirmed scam / spam"
+            icon={ShieldAlert}
+            tone="red"
+          />
+          <StatCard
+            title="Safe Callers"
+            value={safeCallersCount}
+            subtitle="Verified low-risk numbers"
+            icon={ShieldCheck}
+            tone="green"
+          />
+          <StatCard
+            title="High-Risk Callers"
+            value={highRiskCallersCount}
+            subtitle="Score 70+ flagged"
+            icon={AlertTriangle}
+            tone="red"
+          />
+        </div>
+
+        <div style={{ marginTop: '1.25rem' }}>
+          <div className="card-header-row">
+            <h4 style={{ margin: 0 }}>Recent Spam Alerts</h4>
+            <button
+              type="button"
+              className="btn-link"
+              onClick={() => navigate('/spam-calls')}
+            >
+              Open Spam Call History <ArrowRight size={14} />
+            </button>
+          </div>
+          {spamCallHistory.filter((c) => c.category !== 'Safe').length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              No suspicious or spam calls detected yet.
+            </p>
+          ) : (
+            <div className="spam-recent-list">
+              {spamCallHistory
+                .filter((c) => c.category !== 'Safe')
+                .slice(0, 4)
+                .map((call) => {
+                  const badgeCls =
+                    call.category === 'Spam' ? 'badge-high' : 'badge-medium';
+                  return (
+                    <div key={call.id} className="spam-recent-row">
+                      <div>
+                        <strong>{call.phoneNumber}</strong>
+                        <div className="muted" style={{ fontSize: '0.8rem' }}>
+                          {call.timestamp ? new Date(call.timestamp).toLocaleString() : 'Just now'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span className="muted" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                          Risk {call.riskScore}/100
+                        </span>
+                        <span className={`badge ${badgeCls}`}>{call.status}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </div>
       </div>
     </div>

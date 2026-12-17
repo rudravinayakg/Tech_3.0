@@ -3,7 +3,6 @@ import {
   Shield,
   Lock,
   Mic,
-  Users,
   LogOut,
   Trash2,
   CheckCircle2,
@@ -54,31 +53,6 @@ export default function About() {
             Current Mode:{' '}
             <strong>{isDemoMode ? 'Standalone Frontend Demo Mode' : 'Backend Connected'}</strong>
           </p>
-
-          <div className="team-box">
-            <div className="section-label" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Users size={15} />
-              4-Member Hackathon Integration Architecture
-            </div>
-            <ul className="team-list">
-              <li>
-                <strong>Member 1 (Frontend):</strong> React + Vite UI, Live Monitoring, Risk UI,
-                Trusted Contacts, Reports
-              </li>
-              <li>
-                <strong>Member 2 (Backend):</strong> Node.js, Express, MongoDB &amp; Socket.IO APIs (
-                <code>src/services/api.js</code>)
-              </li>
-              <li>
-                <strong>Member 3 (AI/ML):</strong> Speech-to-Text &amp; Coercion Risk Scoring (
-                <code>src/services/riskService.js</code>)
-              </li>
-              <li>
-                <strong>Member 4 (Alerts &amp; Security):</strong> Emergency SMS/WhatsApp Gateway (
-                <code>src/services/contactService.js</code>)
-              </li>
-            </ul>
-          </div>
         </div>
 
         {/* Privacy & Microphone Settings */}

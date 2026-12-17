@@ -10,6 +10,14 @@ import {
   updateContact,
 } from '../services/contactService';
 import { getIncidents, saveLocalIncident } from '../services/reportService';
+import {
+  checkCallerRisk,
+  DEMO_CALL_CASES,
+  getSpamCallHistory,
+  playWarningSound,
+  reportSuspiciousNumber,
+  writeLocalSpamHistory,
+} from '../services/spamCallService';
 import { connectSocket, disconnectSocket, emitMonitoringStatus } from '../services/socketService';
 import { useNotifications } from '../hooks/useNotifications';
 
@@ -48,6 +56,9 @@ export function ShieldProvider({ children }) {
   const [alerts, setAlerts] = useState(INITIAL_DEMO_ALERTS);
   const [contacts, setContacts] = useState([]);
   const [incidents, setIncidents] = useState([]);
+  const [spamCallHistory, setSpamCallHistory] = useState([]);
+  const [activeSpamAlert, setActiveSpamAlert] = useState(null);
+  const [spamSoundEnabled, setSpamSoundEnabled] = useState(false);
   const [activeWarning, setActiveWarning] = useState(null);
   const [privacySettings, setPrivacySettings] = useState({
     storeLocalHistory: true,
@@ -77,10 +88,15 @@ export function ShieldProvider({ children }) {
   const refreshData = useCallback(async () => {
     if (!token) return;
     try {
-      const [contactsRes, incidentsRes] = await Promise.all([getContacts(), getIncidents()]);
+      const [contactsRes, incidentsRes, spamRes] = await Promise.all([
+        getContacts(),
+        getIncidents(),
+        getSpamCallHistory(),
+      ]);
       setContacts(contactsRes.contacts || []);
       setIncidents(incidentsRes.incidents || []);
-      if (contactsRes.isDemo || incidentsRes.isDemo) {
+      setSpamCallHistory(spamRes.history || []);
+      if (contactsRes.isDemo || incidentsRes.isDemo || spamRes.isDemo) {
         setIsDemoMode(true);
       }
     } catch {
@@ -127,6 +143,29 @@ export function ShieldProvider({ children }) {
           setProtectionOn(payload.active);
         }
       });
+
+      const handleIncomingOrSpamCall = (payload) => {
+        if (!payload) return;
+        const callRecord = {
+          id: payload.id || `call-${Date.now()}`,
+          phoneNumber: payload.phoneNumber || 'Unknown Number',
+          callerName: payload.callerName || 'Unknown Caller',
+          riskScore: Number(payload.riskScore ?? 0),
+          category: payload.category || (payload.riskScore >= 70 ? 'Spam' : payload.riskScore >= 35 ? 'Suspicious' : 'Safe'),
+          status: payload.status || (payload.riskScore >= 70 ? 'HIGH RISK' : payload.riskScore >= 35 ? 'SUSPICIOUS' : 'SAFE'),
+          reason: payload.reason || 'Flagged by caller risk engine.',
+          timestamp: payload.timestamp || new Date().toISOString(),
+          isDemo: Boolean(payload.isDemo),
+        };
+        setSpamCallHistory((prev) => [callRecord, ...prev]);
+        if (callRecord.category === 'Spam' || callRecord.riskScore >= 70) {
+          setActiveSpamAlert(callRecord);
+        }
+      };
+
+      sock.on('incoming-call', handleIncomingOrSpamCall);
+      sock.on('spam-alert', handleIncomingOrSpamCall);
+      sock.on('caller-risk-update', handleIncomingOrSpamCall);
 
       return () => disconnectSocket();
     }
@@ -251,13 +290,84 @@ export function ShieldProvider({ children }) {
   const clearLocalDemoData = useCallback(() => {
     localStorage.removeItem('dacs_demo_incidents');
     localStorage.removeItem('dacs_demo_contacts');
+    localStorage.removeItem('dacs_demo_spam_calls');
     setIncidents([]);
     setAlerts([]);
     setTranscriptFeed([]);
+    setSpamCallHistory([]);
+  }, []);
+
+  const simulateIncomingCall = useCallback(
+    (caseType = 'spam') => {
+      const template = DEMO_CALL_CASES[caseType] || DEMO_CALL_CASES.spam;
+      const simulatedCall = {
+        ...template,
+        id: `demo-sim-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        reported: false,
+        isDemo: true,
+      };
+      setSpamCallHistory((prev) => {
+        const updated = [simulatedCall, ...prev];
+        writeLocalSpamHistory(updated);
+        return updated;
+      });
+      if (simulatedCall.category === 'Spam' || simulatedCall.category === 'Suspicious') {
+        setActiveSpamAlert(simulatedCall);
+        if (spamSoundEnabled) {
+          playWarningSound();
+        }
+      }
+      return simulatedCall;
+    },
+    [spamSoundEnabled]
+  );
+
+  const checkCaller = useCallback(
+    async (phoneNumber) => {
+      const result = await checkCallerRisk(phoneNumber);
+      setSpamCallHistory((prev) => {
+        const updated = [result, ...prev];
+        writeLocalSpamHistory(updated);
+        return updated;
+      });
+      if (result.category === 'Spam' || result.riskScore >= 70) {
+        setActiveSpamAlert(result);
+        if (spamSoundEnabled) {
+          playWarningSound();
+        }
+      }
+      return result;
+    },
+    [spamSoundEnabled]
+  );
+
+  const reportSpamNumber = useCallback(async (callRecord) => {
+    const res = await reportSuspiciousNumber(callRecord);
+    setSpamCallHistory((prev) =>
+      prev.map((item) =>
+        item.id === callRecord.id || item.phoneNumber === callRecord.phoneNumber
+          ? { ...item, reported: true }
+          : item
+      )
+    );
+    setActiveSpamAlert((prev) => (prev ? { ...prev, reported: true } : null));
+    return res;
+  }, []);
+
+  const dismissSpamAlert = useCallback(() => {
+    setActiveSpamAlert(null);
   }, []);
 
   const suspiciousCount = incidents.filter(
     (inc) => String(inc.riskLevel).toUpperCase() !== 'LOW'
+  ).length;
+
+  const totalCallsChecked = spamCallHistory.length;
+  const spamCallsDetected = spamCallHistory.filter((c) => c.category === 'Spam').length;
+  const safeCallersCount = spamCallHistory.filter((c) => c.category === 'Safe').length;
+  const highRiskCallersCount = spamCallHistory.filter(
+    (c) => c.riskScore >= 70 || c.category === 'Spam'
   ).length;
 
   return (
@@ -275,6 +385,18 @@ export function ShieldProvider({ children }) {
         incidents,
         analyzedCount: incidents.length,
         suspiciousCount,
+        spamCallHistory,
+        activeSpamAlert,
+        spamSoundEnabled,
+        setSpamSoundEnabled,
+        totalCallsChecked,
+        spamCallsDetected,
+        safeCallersCount,
+        highRiskCallersCount,
+        simulateIncomingCall,
+        checkCaller,
+        reportSpamNumber,
+        dismissSpamAlert,
         activeWarning,
         setActiveWarning,
         notifPermission,

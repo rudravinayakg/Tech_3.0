@@ -7,6 +7,9 @@ import { io } from 'socket.io-client';
  * - 'live-transcript'    (and legacy 'transcript:update')
  * - 'risk-alert'         (and legacy 'risk:update' / 'alert:triggered')
  * - 'monitoring-status'
+ * - 'incoming-call'
+ * - 'spam-alert'
+ * - 'caller-risk-update'
  */
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
 

@@ -4,11 +4,13 @@ import { ShieldProvider, useShield } from './context/ShieldContext';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import AlertModal from './components/AlertModal';
+import SpamAlertModal from './components/SpamAlertModal';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Monitoring from './pages/Monitoring';
 import RiskDetection from './pages/RiskDetection';
+import SpamCallHistory from './pages/SpamCallHistory';
 import TrustedContacts from './pages/TrustedContacts';
 import Reports from './pages/Reports';
 import About from './pages/About';
@@ -17,6 +19,7 @@ const PAGE_TITLES = {
   '/': 'Home Dashboard',
   '/monitoring': 'Live Monitoring',
   '/risk-detection': 'AI Risk Detection',
+  '/spam-calls': 'Spam Call History',
   '/contacts': 'Trusted Contacts',
   '/reports': 'Report Assistance',
   '/about': 'About & Settings',
@@ -46,6 +49,7 @@ function ProtectedLayout() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/monitoring" element={<Monitoring />} />
             <Route path="/risk-detection" element={<RiskDetection />} />
+            <Route path="/spam-calls" element={<SpamCallHistory />} />
             <Route path="/contacts" element={<TrustedContacts />} />
             <Route path="/reports" element={<Reports />} />
             <Route path="/about" element={<About />} />
@@ -78,6 +82,9 @@ function ProtectedLayout() {
           </div>
         )}
       </AlertModal>
+
+      {/* Full-Screen Spam Call Alert Overlay */}
+      <SpamAlertModal />
     </div>
   );
 }

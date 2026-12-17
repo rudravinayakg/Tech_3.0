@@ -1,8 +1,10 @@
-import { Menu, ShieldCheck, ShieldAlert, Radio } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Menu, ShieldCheck, ShieldAlert, Radio, Bell } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
 
 export default function Header({ title, onOpenMenu }) {
-  const { protectionOn, isDemoMode, latestAnalysis } = useShield();
+  const { protectionOn, isDemoMode, latestAnalysis, spamCallsDetected } = useShield();
+  const navigate = useNavigate();
   const isHighRisk = latestAnalysis?.riskLevel === 'HIGH';
 
   return (
@@ -22,6 +24,17 @@ export default function Header({ title, onOpenMenu }) {
       </div>
 
       <div className="header-right">
+        <button
+          type="button"
+          className="bell-notif-btn"
+          onClick={() => navigate('/spam-calls')}
+          title="View Spam Call Alerts"
+          aria-label={`Spam call alerts: ${spamCallsDetected}`}
+        >
+          <Bell size={18} />
+          {spamCallsDetected > 0 && <span className="bell-badge">{spamCallsDetected}</span>}
+        </button>
+
         {isDemoMode && (
           <span className="pill pill-info" title="Running with local demonstration data">
             Demo Mode
