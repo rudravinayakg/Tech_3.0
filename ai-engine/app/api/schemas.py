@@ -1,0 +1,70 @@
+"""Pydantic request and response schemas for the AI service."""
+
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, Field
+
+RiskLevel = Literal["Low", "Medium", "High"]
+SeverityLevel = Literal["low", "medium", "high"]
+OverallAssessment = Literal["normal", "uncertain", "suspicious", "safe", "ambiguous"]
+
+
+class AnalyzeTextRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=50000)
+    source: str = Field(default="text_input", max_length=64)
+
+
+class SentenceReference(BaseModel):
+    sentence_index: int = Field(..., ge=1)
+    sentence: str
+
+
+class DetectedCategory(BaseModel):
+    category: str
+    label: str
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    severity: SeverityLevel
+    matchedPhrases: List[str]
+    explanation: str
+
+
+class DetectedThreat(BaseModel):
+    category: str
+    internal_category: Optional[str] = None
+    internal_categories: List[str] = Field(default_factory=list)
+    label: Optional[str] = None
+    evidence: str
+    reason: str
+    rule_strength: Optional[float] = None
+    sentence_references: List[SentenceReference] = Field(default_factory=list)
+
+
+class AnalyzeTextResponse(BaseModel):
+    # Backend-compatible fields (Member 2 integration)
+    transcript: str
+    normalizedText: str
+    riskScore: int = Field(..., ge=0, le=100)
+    riskLevel: RiskLevel
+    isCoercionDetected: bool
+    overallAssessment: Literal["safe", "ambiguous", "suspicious"] = "safe"
+    summary: str
+    scoreNote: str
+    contextSignals: List[str]
+    detectedCategories: List[DetectedCategory]
+    recommendedActions: List[str]
+
+    # Phase 2 hybrid detection fields
+    overall_assessment: Literal["normal", "uncertain", "suspicious"] = "normal"
+    detected_threats: List[DetectedThreat] = Field(default_factory=list)
+    explanation: str = ""
+    recommended_action: str = ""
+    nlp_prediction: Dict[str, Any] = Field(default_factory=dict)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class TranscribeResponse(BaseModel):
+    transcript: str
+    language: str
+    mode: Literal["whisper", "client_transcript", "fallback_mock"]
+    filename: Optional[str] = None
+    sizeBytes: int = 0
+    note: str

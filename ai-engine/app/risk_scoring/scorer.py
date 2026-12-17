@@ -46,11 +46,14 @@ def compute_risk_assessment(
     categories_out: List[DetectedCategory] = []
     weighted_sum = 0.0
     category_keys = set()
+    has_high_severity_category = False
 
     for item in raw_detections:
         spec = item["spec"]
         conf = item["confidence"]
         category_keys.add(spec.category)
+        if spec.severity == "high":
+            has_high_severity_category = True
         weighted_sum += spec.base_weight * conf
         categories_out.append(
             DetectedCategory(
@@ -77,28 +80,34 @@ def compute_risk_assessment(
         synergy_bonus += 8
 
     # Damp score if educational context was flagged
-    if any("educational phrasing" in s.lower() for s in context_signals):
+    is_educational = any("educational" in s.lower() for s in context_signals)
+    if is_educational:
         weighted_sum *= 0.45
         synergy_bonus = 0
 
-    risk_score = max(0, min(100, int(round(weighted_sum + synergy_bonus))))
+    risk_score = int(round(weighted_sum + synergy_bonus))
+    # Ensure a single confirmed high-severity threat (e.g., CBI claim or OTP demand) is at least Medium (>= 35)
+    if has_high_severity_category and not is_educational:
+        risk_score = max(35, risk_score)
+    risk_score = max(0, min(100, risk_score))
+
+    categories_out.sort(key=lambda c: c.confidence, reverse=True)
+    top_labels = ", ".join(c.label for c in categories_out[:3])
 
     if risk_score >= 65:
         risk_level: RiskLevel = "High"
         is_coercion = True
-        summary = "WARNING: High-risk digital arrest or coercion pattern detected."
+        summary = f"WARNING: High-risk coercion detected ({top_labels})."
         actions = HIGH_RISK_ACTIONS
     elif risk_score >= 30:
         risk_level = "Medium"
         is_coercion = True
-        summary = "Suspicious pressure or verification pattern detected. Verify independently."
+        summary = f"Suspicious signal detected ({top_labels}). Verify independently."
         actions = MEDIUM_RISK_ACTIONS
     else:
         risk_level = "Low"
         is_coercion = False
-        summary = "Low risk. Minor or ambiguous keywords detected without strong coercive intent."
+        summary = "Low risk. Minor or ambiguous cues detected without strong coercive intent."
         actions = DEFAULT_SAFE_ACTIONS
 
-    # Sort detected categories by highest confidence first
-    categories_out.sort(key=lambda c: c.confidence, reverse=True)
     return risk_score, risk_level, is_coercion, summary, categories_out, actions
