@@ -39,10 +39,15 @@ def test_rule_otp_and_credentials():
 
 
 def test_rule_isolation_tactics():
-    hits = _matched_categories("Do not discuss this with friends and stay on the video call.")
+    hits = _matched_categories("Do not discuss this with friends, do not visit the bank, and stay on the video call.")
     assert "isolation" in hits
     short_hits = _matched_categories("Do not hang up!")
     assert "isolation" in short_hits
+
+
+def test_rule_video_surveillance_coercion():
+    hits = _matched_categories("You are under 24-hour digital surveillance and must remain visible on the video camera.")
+    assert "video_surveillance_coercion" in hits
 
 
 def test_rule_psychological_pressure():

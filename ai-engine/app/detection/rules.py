@@ -93,7 +93,7 @@ THREAT_CATEGORIES: List[CategorySpec] = [
         requires_coercive_context=False,
         patterns=_compile([
             r"\b(?:share|send|tell|give|read|enter|provide|need|require|forward|confirm|what\s+is)\b.{0,45}\b(?:otp|one\s*time\s*password|upi\s*pin|atm\s*pin|banking\s*pin|bank\s*pin|card\s*pin|cvv|password|mpin|net\s*banking|card\s*number|(?:debit|credit)\s+card\s+details|banking\s+login\s+credentials|account\s+verification\s+codes?)\b",
-            r"\b(?:apna\s+)?otp\s+(?:batao|bhejo|share\s+karo)\b",
+            r"\b(?:apna\s+)?(?:otp|upi\s*pin|atm\s*pin|pin)\b.{0,30}\b(?:batao|bhejo|share\s+karo)\b",
             r"\b(?:anydesk|teamviewer|quicksupport|screen\s*share|remote\s*access)\b",
         ]),
         explanation="Requests sensitive authentication credentials (OTP, PIN, password, card details) or remote screen-sharing.",
@@ -135,10 +135,24 @@ THREAT_CATEGORIES: List[CategorySpec] = [
         requires_coercive_context=False,
         patterns=_compile([
             r"\b(?:do\s*not|don'?t|never)\s*(?:tell|inform|call|contact|talk\s+to|discuss\s+this\s+with|discuss\s+with)\s*(?:anyone|anybody|(?:your\s+)?(?:family|spouse|parents|friends|relatives|lawyer|police))\b",
+            r"\b(?:do\s*not|don'?t|never|cannot|can'?t|not\s+allowed\s+to)\s*(?:visit|go\s+to)\s+(?:the\s+)?bank\b",
             r"\b(?:keep\s+(?:this(?:\s+investigation|\s+matter)?)\s+(?:strictly\s+)?(?:secret|confidential)|stay\s+alone|lock\s+(?:the|your\s+room)?\s*door)\b",
             r"\bkisi\s+ko\s+mat\s+batana\b",
         ]),
-        explanation="Attempts to isolate the recipient from family, friends, or legal help so the scam cannot be verified.",
+        explanation="Attempts to isolate the recipient from family, friends, bank branches, or legal help so the scam cannot be verified.",
+    ),
+    CategorySpec(
+        category="video_surveillance_coercion",
+        canonical_category="video_surveillance_coercion",
+        label="Video-Call Coercion & Surveillance Claim",
+        base_weight=22,
+        severity="high",
+        requires_coercive_context=False,
+        patterns=_compile([
+            r"\b(?:under\s+(?:digital|video|camera|24[\s-]*hour)\s+(?:surveillance|monitoring)|you\s+are\s+being\s+(?:recorded|monitored)\s+(?:on\s+)?(?:video|camera))\b",
+            r"\b(?:remain\s+visible\s+on\s+(?:the\s+)?(?:video\s+)?camera|keep\s+your\s+face\s+visible|cannot\s+leave\s+(?:the|this)\s+video\s+call|do\s+not\s+leave\s+(?:the|this)\s+video\s+call)\b",
+        ]),
+        explanation="Text claims the recipient is under continuous video surveillance or must remain visible on camera (text-pattern detection only).",
     ),
     CategorySpec(
         category="psychological_coercion",

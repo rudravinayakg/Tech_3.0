@@ -1,18 +1,21 @@
 """FastAPI entrypoint for Coercion Shield AI Service."""
 
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from app.api.routes import router as ai_router
 
 load_dotenv()
 
+_TESTER_HTML_PATH = Path(__file__).resolve().parent / "static" / "tester.html"
+
 app = FastAPI(
     title="Coercion Shield AI Service",
     description="Hybrid context-aware NLP & Speech-to-Text service for Digital Arrest & Coercion Detection",
-    version="0.2.1",
+    version="0.2.2",
 )
 
 origins = [
@@ -47,6 +50,13 @@ def root():
         "service": "Coercion Shield AI Detection Engine",
         "status": "ok",
         "docsUrl": "/docs",
+        "testerUrl": "/tester",
         "healthUrl": "/ai/health",
         "analyzeUrl": "/ai/analyze",
     }
+
+
+@app.get("/tester", response_class=HTMLResponse, tags=["AI Detection Engine"])
+def local_tester_ui():
+    """Serve a local development HTML page for testing text scam detection."""
+    return HTMLResponse(_TESTER_HTML_PATH.read_text(encoding="utf-8"))

@@ -25,11 +25,14 @@ def test_negation_and_protective_advice_do_not_trigger_scam():
         "Never share your OTP with anyone.",
         "Disconnect the call and contact your bank.",
         "Do not transfer money to unknown accounts.",
+        "The caller did not ask for money.",
         "Do not transfer money, do not pay any fine, and hang up immediately if someone threatens arrest.",
         "Bhai ko turant paise bhejo nahi, pehle bank se confirm kar lena.",
     ):
         res = detect_scam(text)
         assert res["overall_assessment"] == "normal", f"Protective advice flagged: {text}"
+        assert res["conversation_context"]["is_negated"] is True
+        assert res["conversation_context"]["is_directed_at_recipient"] is False
 
 
 def test_quoted_reported_hypothetical_educational_and_fictional():

@@ -14,12 +14,12 @@ _DIRECT_COERCION_RE = re.compile(
 
 # Negated financial/credential instructions or Hinglish protective advice
 _NEGATED_DEMAND_RE = re.compile(
-    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid)\s+(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose)\b.{0,35}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana)\b)",
+    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid)\s+(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose)\b.{0,35}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details)\b|\b(?:did\s+not|didn'?t|never)\s+(?:ask\s+for|demand|request|take)\s+(?:any\s+)?(?:money|funds|otp|pin|password|cvv|credentials)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana)\b)",
     re.IGNORECASE,
 )
 
 _PROTECTIVE_ADVICE_RE = re.compile(
-    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm)\b",
+    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|if\s+(?:a\s+caller|someone|anyone)\s+threatens.{0,60}\b(?:hang\s+up|dial\s+1930|report)|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm|call\s+karke\s+confirm\s+karo)\b",
     re.IGNORECASE,
 )
 
@@ -31,7 +31,7 @@ _REPORTING_CONTEXT_RE = re.compile(
 
 # Benign personal OTP mentions (user received their own login/password-reset OTP)
 _BENIGN_OTP_RE = re.compile(
-    r"\b(?:bank\s+sent\s+me\s+an\s+otp|received\s+an\s+otp\s+from\s+my\s+bank|for\s+logging\s+into\s+my\s+account|when\s+i\s+reset\s+my\s+net\s+banking\s+password\s+myself)\b",
+    r"\b(?:bank\s+sent\s+me\s+an\s+otp|did\s+(?:the\s+)?bank\s+send\s+(?:you\s+|an\s+)?otp|received\s+an\s+otp\s+from\s+my\s+bank|for\s+logging\s+into\s+my\s+account|for\s+your\s+net\s+banking\s+login|when\s+i\s+reset\s+my\s+net\s+banking\s+password\s+myself)\b",
     re.IGNORECASE,
 )
 
@@ -43,7 +43,7 @@ _BENIGN_PERSONAL_TRANSFER_RE = re.compile(
 
 # Quoted / second-hand narrative about what happened to someone else
 _QUOTED_SPEECH_RE = re.compile(
-    r"(?:\b(?:my\s+(?:friend|colleague|neighbour|neighbor|uncle|father|brother)\s+told\s+me|told\s+me\s+(?:that\s+)?(?:someone|the\s+caller)|someone\s+texted\s+him\s+saying|received\s+a\s+(?:call|message|text)\s+(?:saying|claiming)|when\s+my\s+(?:uncle|father|friend)\s+answered|quoted)\b|\b(?:the\s+caller|he|she|they)\s+said\s*[,:])",
+    r"(?:\b(?:my\s+(?:friend|colleague|neighbour|neighbor|uncle|father|brother)\s+(?:told\s+me|called\s+me)|called\s+me.{0,20}\bsaying|caller\s+told\s+(?:him|her|them)|told\s+me\s+(?:that\s+)?(?:someone|the\s+caller)|someone\s+(?:texted\s+him|forwarded\s+me).{0,30}\b(?:saying|claiming)|received\s+a\s+(?:call|message|text)\s+(?:saying|claiming)|victim\s+shared\s+that|fraudster\s+wrote|when\s+my\s+(?:uncle|father|friend)\s+answered|quoted)\b|\b(?:the\s+caller|he|she|they)\s+said\s*[,:]|\bis\s+this\s+(?:a\s+scam|fake)\s*\?)",
     re.IGNORECASE,
 )
 
@@ -61,13 +61,13 @@ _FICTIONAL_CONTEXT_RE = re.compile(
 
 # Educational / anti-scam awareness discussions
 _EDUCATIONAL_CONTEXT_RE = re.compile(
-    r"\b(?:digital\s+arrest\s+scams\s+use|beware\s+of|scammers\s+(?:often|may|will)|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|safety\s+(?:tip|awareness)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam)\b",
+    r"\b(?:digital\s+arrest\s+scams\s+use|beware\s+of|scammers\s+(?:often|may|will)|explained\s+how\s+scammers|seminar|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|safety\s+(?:tip|awareness)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam)\b",
     re.IGNORECASE,
 )
 
 # Generic ambiguous cues that lack sufficient context on their own
 _AMBIGUOUS_CUE_RE = re.compile(
-    r"\b(?:verify\s+your\s+details|update\s+your\s+profile|pending\s+verification|urgently|account\s+issue|call\s+me\s+back|held\s+at\s+customs|shipment|contact\s+(?:our\s+desk|this\s+office)|for\s+clearance|final\s+reminder|important\s+legal\s+document)\b",
+    r"\b(?:verify\s+your\s+details|account\s+verification\s+is\s+pending|update\s+your\s+profile|bank\s+profile\s+update|pending\s+verification|urgently|urgent:|account\s+issue|call\s+me\s+back|call\s+our\s+desk|please\s+respond|held\s+at\s+customs|shipment(?:\s+reference)?|contact\s+(?:our\s+desk|this\s+office)|for\s+clearance|final\s+reminder|important\s+legal\s+document)\b",
     re.IGNORECASE,
 )
 
@@ -136,7 +136,7 @@ def analyze_context(text: str) -> Tuple[List[Dict], List[str]]:
             )
 
             for spec in THREAT_CATEGORIES:
-                if has_negated_demand and spec.category in ("financial_demand", "credential_otp_request"):
+                if has_negated_demand and spec.category in ("financial_demand", "credential_otp_request", "urgency_intimidation"):
                     continue
                 if has_benign_otp and spec.category == "credential_otp_request":
                     continue

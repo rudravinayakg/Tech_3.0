@@ -36,6 +36,8 @@ def format_threat_evidence(raw_detections: List[Dict]) -> List[Dict]:
                 "evidence": "; ".join(phrases),
                 "phrases": list(phrases),
                 "reason": spec.explanation,
+                "explanation": spec.explanation,
+                "confidence": item["confidence"],
                 "rule_strength": item["confidence"],
                 "sentence_references": list(sent_refs),
             }
@@ -53,6 +55,7 @@ def format_threat_evidence(raw_detections: List[Dict]) -> List[Dict]:
                     existing["sentence_references"].append(ref)
             existing["evidence"] = "; ".join(existing["phrases"][:6])
             existing["rule_strength"] = max(existing["rule_strength"], item["confidence"])
+            existing["confidence"] = existing["rule_strength"]
 
     results = list(by_canonical.values())
     for entry in results:

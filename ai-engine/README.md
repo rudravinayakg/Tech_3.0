@@ -83,7 +83,8 @@ copy .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Interactive Swagger UI: `http://127.0.0.1:8000/docs`
+Interactive Swagger UI: `http://127.0.0.1:8000/docs`  
+Local HTML Testing Page: `http://127.0.0.1:8000/tester`
 
 ---
 
@@ -91,7 +92,8 @@ Interactive Swagger UI: `http://127.0.0.1:8000/docs`
 
 | Method | Path | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/` | Service metadata and links (`/docs`, `/ai/health`, `/ai/analyze`) |
+| `GET` | `/` | Service metadata and links (`/docs`, `/tester`, `/ai/health`, `/ai/analyze`) |
+| `GET` | `/tester` | Local HTML development testing UI for pasted conversations |
 | `GET` | `/ai/health` | Health and transcription mode check |
 | `POST` | `/ai/analyze` | Hybrid text scam analysis (JSON) |
 | `POST` | `/ai/transcribe` | Audio transcription (Whisper or fallback) |
@@ -114,7 +116,8 @@ Member 2's Node.js backend (`backend/src/services/aiService.js`) can continue re
 
 ## 6. Dataset Structure & Evaluation Results
 
-- **Dataset (`data/sample_conversations.jsonl`)**: `114` synthetic records (`74` `train`, `40` held-out `test`) covering `suspicious`, `normal`, and `uncertain` labels across 12 groups (including Hinglish scenarios). `validate_dataset()` confirms `0` duplicate IDs, `0` exact duplicates, and `0` cross-split near-duplicates (`>= 0.85`).
+- **Dataset (`data/sample_conversations.jsonl`)**: `117` synthetic records (`75` `train`, `42` held-out `test`) covering `suspicious`, `normal`, and `uncertain` labels across 12 groups (including Hinglish and video-surveillance scenarios). `validate_dataset()` confirms `0` duplicate IDs, `0` exact duplicates, and `0` cross-split near-duplicates (`>= 0.85`).
+- **ML Toggle**: Set `ENABLE_ML_CLASSIFIER=false` in `.env` to disable the auxiliary TF-IDF classifier and run pure rule + context detection.
 - **Held-Out Evaluation (`python -m app.evaluation` on 40 test samples)**:
   - **Rule-Only**: Accuracy `0.7500`, Binary Precision `0.7812`, Recall `1.0000`, F1 `0.8772` (`FP=7, FN=0`).
   - **ML-Only (TF-IDF + LogisticRegression)**: Accuracy `0.7500`, Binary Precision `0.7143`, Recall `1.0000`, F1 `0.8333` (`FP=10, FN=0`). Because TF-IDF relies on n-gram frequencies from a small synthetic corpus, it should remain **auxiliary only**.

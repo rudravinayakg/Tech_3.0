@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coercion Shield — AI Engine Local Tester</title>
+  <style>
+    :root {
+      --bg: #07111f;
+      --card: #0e1d33;
+      --border: #1e3a5f;
+      --text: #e6f0ff;
+      --muted: #93afd4;
+      --accent: #3b82f6;
+      --high: #ef4444;
+      --medium: #f59e0b;
+      --low: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px 16px 48px;
+    }
+    .container { max-width: 920px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; }
+    .subtitle { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    button {
+      background: #162b4a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+      padding: 10px 18px;
+      font-size: 0.95rem;
+    }
+    textarea {
+      width: 100%;
+      min-height: 120px;
+      background: #081526;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 0.95rem;
+      resize: vertical;
+      margin-bottom: 12px;
+    }
+    .row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .score-pill {
+      font-size: 1.5rem;
+      font-weight: 700;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: #081526;
+      border: 1px solid var(--border);
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: #081526;
+      margin-right: 6px;
+      margin-bottom: 6px;
+    }
+    .high { color: var(--high); border-color: var(--high); }
+    .medium { color: var(--medium); border-color: var(--medium); }
+    .low { color: var(--low); border-color: var(--low); }
+    .threat {
+      border-left: 3px solid var(--high);
+      background: #081526;
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    .evidence {
+      display: inline-block;
+      background: rgba(239, 68, 68, 0.2);
+      color: #fecaca;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.85rem;
+    }
+    ul { margin: 8px 0 0 18px; padding: 0; }
+    li { margin-bottom: 4px; }
+    .hidden { display: none; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Coercion Shield — AI Engine Local Tester</h1>
+    <p class="subtitle">Development testing page for Member 3's FastAPI detection service (<code>POST /ai/analyze</code>).</p>
+
+    <div class="card">
+      <div class="presets">
+        <button type="button" data-sample="digital_arrest">Digital Arrest Scam</button>
+        <button type="button" data-sample="otp">OTP Fraud</button>
+        <button type="button" data-sample="surveillance">Video Surveillance</button>
+        <button type="button" data-sample="normal">Normal Police News</button>
+        <button type="button" data-sample="quoted">Quoted Scam</button>
+        <button type="button" data-sample="negated">Negated / Protective</button>
+      </div>
+      <textarea id="textInput" placeholder="Paste suspicious call transcript, WhatsApp message, or SMS here..."></textarea>
+      <div class="row">
+        <button type="button" id="analyzeBtn" class="primary">Analyze Conversation</button>
+        <span id="statusText" class="muted"></span>
+      </div>
+    </div>
+
+    <div id="results" class="card hidden">
+      <div class="row" style="margin-bottom: 12px;">
+        <div id="scoreBox" class="score-pill">0 / 100</div>
+        <div>
+          <span id="levelBadge" class="badge">LOW</span>
+          <span id="assessBadge" class="badge">normal</span>
+          <div id="contextBadges" style="margin-top: 6px;"></div>
+        </div>
+      </div>
+
+      <p id="explanationText"></p>
+
+      <h3>Detected Threats &amp; Highlighted Evidence</h3>
+      <div id="threatsContainer"></div>
+
+      <h3>Recommended Actions</h3>
+      <ul id="recsList"></ul>
+
+      <p id="disclaimerText" class="muted" style="margin-top: 14px;"></p>
+    </div>
+  </div>
+
+  <script>
+    const SAMPLES = {
+      digital_arrest: "I am calling from CBI. Your Aadhaar is linked to illegal activities. Stay on this video call, do not inform your family, and transfer ₹50,000 immediately or you will be arrested.",
+      otp: "I am a bank officer. Your KYC is suspended today. Tell me the OTP you received right now or your account will be blocked.",
+      surveillance: "You are under 24-hour digital surveillance. Keep your face visible on camera and do not leave this video call.",
+      normal: "Police arrested a criminal yesterday after the bank robbery investigation.",
+      quoted: "The caller said, 'Transfer money or you will be arrested.'",
+      negated: "Never share your OTP with anyone. The caller did not ask for money."
+    };
+
+    const textInput = document.getElementById("textInput");
+    const statusText = document.getElementById("statusText");
+    const resultsCard = document.getElementById("results");
+
+    document.querySelectorAll("[data-sample]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        textInput.value = SAMPLES[btn.getAttribute("data-sample")] || "";
+      });
+    });
+
+    document.getElementById("analyzeBtn").addEventListener("click", async () => {
+      const text = textInput.value;
+      statusText.textContent = "Analyzing...";
+      try {
+        const res = await fetch("/ai/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusText.textContent = data.detail || "Validation error (" + res.status + ")";
+          resultsCard.classList.add("hidden");
+          return;
+        }
+        statusText.textContent = "";
+        renderResults(data);
+      } catch (err) {
+        statusText.textContent = "Request failed: " + err.message;
+      }
+    });
+
+    function renderResults(data) {
+      resultsCard.classList.remove("hidden");
+      const scoreBox = document.getElementById("scoreBox");
+      const levelBadge = document.getElementById("levelBadge");
+      const assessBadge = document.getElementById("assessBadge");
+      const lvl = (data.risk_level || "low").toLowerCase();
+
+      scoreBox.textContent = data.risk_score + " / 100";
+      scoreBox.className = "score-pill " + lvl;
+      levelBadge.textContent = "RISK: " + lvl.toUpperCase();
+      levelBadge.className = "badge " + lvl;
+      assessBadge.textContent = "Assessment: " + data.overall_assessment;
+
+      const ctxContainer = document.getElementById("contextBadges");
+      ctxContainer.innerHTML = "";
+      const ctx = data.conversation_context || {};
+      [
+        ["Directed at recipient: " + Boolean(ctx.is_directed_at_recipient)],
+        ["Quoted: " + Boolean(ctx.is_quoted)],
+        ["Negated: " + Boolean(ctx.is_negated)]
+      ].forEach(([label]) => {
+        const span = document.createElement("span");
+        span.className = "badge";
+        span.textContent = label;
+        ctxContainer.appendChild(span);
+      });
+
+      document.getElementById("explanationText").textContent = data.explanation || "";
+
+      const threatsDiv = document.getElementById("threatsContainer");
+      threatsDiv.innerHTML = "";
+      if (!data.detected_threats || data.detected_threats.length === 0) {
+        const p = document.createElement("p");
+        p.className = "muted";
+        p.textContent = "No active threat categories flagged.";
+        threatsDiv.appendChild(p);
+      } else {
+        data.detected_threats.forEach((t) => {
+          const box = document.createElement("div");
+          box.className = "threat";
+          const title = document.createElement("div");
+          const strong = document.createElement("strong");
+          strong.textContent = t.category + " ";
+          const conf = document.createElement("span");
+          conf.className = "muted";
+          conf.textContent = "(strength: " + (t.confidence ?? t.rule_strength ?? 0) + ")";
+          title.appendChild(strong);
+          title.appendChild(conf);
+
+          const evLine = document.createElement("div");
+          evLine.style.margin = "6px 0";
+          const evSpan = document.createElement("span");
+          evSpan.className = "evidence";
+          evSpan.textContent = t.evidence;
+          evLine.appendChild(evSpan);
+
+          const reason = document.createElement("div");
+          reason.className = "muted";
+          reason.textContent = t.explanation || t.reason || "";
+
+          box.appendChild(title);
+          box.appendChild(evLine);
+          box.appendChild(reason);
+          threatsDiv.appendChild(box);
+        });
+      }
+
+      const recs = document.getElementById("recsList");
+      recs.innerHTML = "";
+      (data.recommendations || []).forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        recs.appendChild(li);
+      });
+
+      document.getElementById("disclaimerText").textContent =
+        (data.metadata && data.metadata.disclaimer) || data.scoreNote || "";
+    }
+  </script>
+</body>
+</html>

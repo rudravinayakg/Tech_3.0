@@ -1,6 +1,7 @@
 """Lightweight local TF-IDF + LogisticRegression NLP classifier trained strictly on the synthetic train split."""
 
 from functools import lru_cache
+import os
 from typing import Any, Dict, List
 from app.dataset.loader import load_sample_conversations
 
@@ -40,12 +41,24 @@ def _get_trained_pipeline():
 def predict_nlp_signal(text: str) -> Dict[str, Any]:
     """
     Return a local TF-IDF NLP classification signal as a complementary layer.
-    Never replaces explainable rule + context checks.
+    Can be enabled/disabled via ENABLE_ML_CLASSIFIER (default: true).
     """
+    enabled = os.getenv("ENABLE_ML_CLASSIFIER", "true").strip().lower() not in ("0", "false", "no", "off")
+    if not enabled:
+        return {
+            "available": False,
+            "enabled": False,
+            "model": "disabled_by_config",
+            "predicted_label": None,
+            "probabilities": {},
+            "note": "Auxiliary ML classifier is disabled via ENABLE_ML_CLASSIFIER=false.",
+        }
+
     pipeline, train_count = _get_trained_pipeline()
     if pipeline is None:
         return {
             "available": False,
+            "enabled": True,
             "model": "unavailable",
             "predicted_label": None,
             "probabilities": {},
@@ -59,6 +72,7 @@ def predict_nlp_signal(text: str) -> Dict[str, Any]:
 
     return {
         "available": True,
+        "enabled": True,
         "model": "tfidf_logistic_regression_local",
         "train_samples": train_count,
         "predicted_label": predicted_label,
