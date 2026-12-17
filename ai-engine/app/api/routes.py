@@ -3,7 +3,11 @@
 from typing import Optional
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from app.api.schemas import AnalyzeTextRequest, AnalyzeTextResponse, TranscribeResponse
-from app.audio.transcriber import _detect_whisper_backend, transcribe_audio_bytes
+from app.audio.transcriber import (
+    TranscriptionUnavailableError,
+    _detect_whisper_backend,
+    transcribe_audio_bytes,
+)
 from app.detection.context_analyzer import analyze_context
 from app.detection.detector import detect_scam
 from app.preprocessing.text_cleaner import MAX_INPUT_CHARS, clean_text
@@ -82,8 +86,11 @@ async def transcribe_audio(
     content = await audio.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded audio file is empty.")
-    return transcribe_audio_bytes(
-        file_bytes=content,
-        filename=audio.filename,
-        fallback_text=fallback_text,
-    )
+    try:
+        return transcribe_audio_bytes(
+            file_bytes=content,
+            filename=audio.filename,
+            fallback_text=fallback_text,
+        )
+    except TranscriptionUnavailableError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

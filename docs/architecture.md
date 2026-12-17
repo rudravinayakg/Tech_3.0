@@ -39,8 +39,8 @@ Coercion Shield explicitly separates two metrics so users are never misled:
 1. **Detection Confidence (`0.0` to `1.0`)**: Indicates how strongly the linguistic patterns and grammatical context in the input match a given scam category (e.g., first-person police claim + imperative demand yields high confidence).
 2. **Overall Risk Score (`0` to `100`)**: A heuristic severity index combining category weights, contextual threat multipliers (e.g., authority impersonation + arrest threat + payment demand), and urgency/isolation cues.
    - `0 – 29`: **Low**
-   - `30 – 64`: **Medium**
-   - `65 – 100`: **High** (Triggers immediate warning modal & browser notification)
+   - `30 – 69`: **Medium**
+   - `70 – 100`: **High** (Triggers immediate warning modal & browser notification)
 
 > Note: The overall risk score is a heuristic severity indicator for user safety awareness, not a scientifically calibrated statistical probability of fraud.
 

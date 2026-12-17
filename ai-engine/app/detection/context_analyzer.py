@@ -47,6 +47,12 @@ _QUOTED_SPEECH_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Reported third-person scam incident (user describing a suspicious call/attempt they received)
+_REPORTED_SCAM_INCIDENT_RE = re.compile(
+    r"(?:\b(?:someone|a\s+caller|caller|they)\s+(?:called|messaged|texted)\s+(?:me|my\s+\w+)\s+(?:pretending|claiming)\b|\bpretending\s+to\s+be\s+(?:a\s+)?(?:police|cbi|ed|cyber\s*crime|bank|government)\b|\bthreatened\s+to\s+arrest\s+(?:me|him|her|them|us)\b|\b(?:asked|told|forced)\s+me\s+to\s+(?:transfer|send|pay)\s+(?:money|funds|₹?\d+)\b)",
+    re.IGNORECASE,
+)
+
 # Hypothetical examples
 _HYPOTHETICAL_CONTEXT_RE = re.compile(
     r"\b(?:a\s+(?:scammer|fraudster)\s+(?:might|may|could|would)\s+say|for\s+example\s*,|imagine\s+if|suppose\s+a\s+(?:scammer|fraudster)|what\s+if\s+someone)\b",
@@ -104,7 +110,8 @@ def analyze_context(text: str) -> Tuple[List[Dict], List[str]]:
             has_benign_otp = bool(_BENIGN_OTP_RE.search(sentence))
             has_benign_transfer = bool(_BENIGN_PERSONAL_TRANSFER_RE.search(sentence))
             has_reporting = bool(_REPORTING_CONTEXT_RE.search(sentence))
-            has_quoted = bool(_QUOTED_SPEECH_RE.search(sentence))
+            has_reported_incident = bool(_REPORTED_SCAM_INCIDENT_RE.search(sentence))
+            has_quoted = bool(_QUOTED_SPEECH_RE.search(sentence)) or has_reported_incident
             has_hypothetical = bool(_HYPOTHETICAL_CONTEXT_RE.search(sentence))
             has_fictional = bool(_FICTIONAL_CONTEXT_RE.search(sentence))
             has_educational = bool(_EDUCATIONAL_CONTEXT_RE.search(sentence))
@@ -120,6 +127,8 @@ def analyze_context(text: str) -> Tuple[List[Dict], List[str]]:
                 _add_signal("Third-person or past-tense reporting context detected (risk dampened).")
             if has_quoted:
                 _add_signal("Quoted or second-hand reported speech detected.")
+            if has_reported_incident:
+                _add_signal("Reported suspicious incident described (caller impersonation or coercion reported in third person, not an active threat issued by the speaker).")
             if has_hypothetical:
                 _add_signal("Hypothetical example framing detected (risk dampened).")
             if has_fictional:

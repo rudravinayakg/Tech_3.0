@@ -43,26 +43,59 @@ export const DEMO_SAMPLE_CASES = [
  * Normalize any AI/backend response into a consistent frontend model.
  */
 export function normalizeRiskResult(raw, fallbackTranscript = '') {
-  const score = Math.max(0, Math.min(100, Number(raw?.riskScore ?? 0)));
-  const rawLevel = String(raw?.riskLevel || '').toUpperCase();
+  const score = Math.max(0, Math.min(100, Number(raw?.riskScore ?? raw?.risk_score ?? 0)));
+  const rawLevel = String(raw?.riskLevel || raw?.risk_level || '').toUpperCase();
   const riskLevel =
     rawLevel === 'HIGH' || rawLevel === 'MEDIUM' || rawLevel === 'LOW'
       ? rawLevel
       : score >= 70
       ? 'HIGH'
-      : score >= 35
+      : score >= 30
       ? 'MEDIUM'
       : 'LOW';
+
+  const detectedCategories = Array.isArray(raw?.detectedCategories) ? raw.detectedCategories : [];
+  const detectedThreats = Array.isArray(raw?.detected_threats) ? raw.detected_threats : [];
+
+  const phraseSet = new Set();
+  const addPhrase = (val) => {
+    const clean = String(val || '').trim();
+    if (clean) phraseSet.add(clean);
+  };
+
+  if (Array.isArray(raw?.suspiciousPhrases)) {
+    raw.suspiciousPhrases.forEach(addPhrase);
+  }
+  if (Array.isArray(raw?.detectedLabels)) {
+    raw.detectedLabels.forEach(addPhrase);
+  }
+  detectedCategories.forEach((cat) => {
+    if (Array.isArray(cat?.matchedPhrases)) {
+      cat.matchedPhrases.forEach(addPhrase);
+    }
+  });
+  detectedThreats.forEach((threat) => {
+    if (threat?.evidence) addPhrase(threat.evidence);
+  });
+
+  const recs =
+    Array.isArray(raw?.recommendations) && raw.recommendations.length > 0
+      ? raw.recommendations
+      : Array.isArray(raw?.recommendedActions) && raw.recommendedActions.length > 0
+      ? raw.recommendedActions
+      : defaultRecommendations(riskLevel);
 
   return {
     transcript: raw?.transcript || fallbackTranscript,
     riskScore: score,
     riskLevel,
-    suspiciousPhrases: Array.isArray(raw?.suspiciousPhrases)
-      ? raw.suspiciousPhrases
-      : Array.isArray(raw?.detectedLabels)
-      ? raw.detectedLabels
-      : [],
+    overallAssessment: raw?.overallAssessment || raw?.overall_assessment || '',
+    conversationContext: raw?.conversation_context || raw?.conversationContext || null,
+    contextSignals: Array.isArray(raw?.contextSignals) ? raw.contextSignals : [],
+    detectedCategories,
+    detectedThreats,
+    suspiciousPhrases: Array.from(phraseSet),
+    scoreNote: raw?.scoreNote || '',
     explanation:
       raw?.explanation ||
       raw?.summary ||
@@ -71,10 +104,8 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
         : riskLevel === 'MEDIUM'
         ? 'Potentially suspicious authority or financial claim detected.'
         : 'No coercive or digital-arrest scam indicators detected.'),
-    recommendations:
-      Array.isArray(raw?.recommendations) && raw.recommendations.length > 0
-        ? raw.recommendations
-        : defaultRecommendations(riskLevel),
+    recommendations: recs,
+    audioTranscription: raw?.audioTranscription || null,
     isDemo: Boolean(raw?.isDemo),
     analyzedAt: raw?.analyzedAt || new Date().toISOString(),
   };

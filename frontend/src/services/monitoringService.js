@@ -46,6 +46,7 @@ export async function submitAudioForAnalysis(file, { sessionId, fallbackTranscri
 
   const { data } = await apiClient.post('/analysis/audio', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000,
   });
   return data;
 }

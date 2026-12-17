@@ -39,6 +39,31 @@ export default function RiskCard({ analysis }) {
         <span className={`badge ${badgeClass}`}>{levelLabel}</span>
       </div>
 
+      {/* Contextual Assessment & Audio Source */}
+      {(analysis.overallAssessment || analysis.conversationContext || analysis.audioTranscription) && (
+        <div className="phrase-chips" style={{ marginBottom: '0.85rem' }}>
+          {analysis.overallAssessment && (
+            <span className="pill pill-info" style={{ textTransform: 'capitalize' }}>
+              Assessment: {analysis.overallAssessment}
+            </span>
+          )}
+          {analysis.conversationContext?.is_reported_incident && (
+            <span className="pill pill-safe">Reported Incident (Third-Person)</span>
+          )}
+          {analysis.conversationContext?.is_negated && !analysis.detectedCategories?.length && (
+            <span className="pill pill-safe">Negated / Protective Advice</span>
+          )}
+          {analysis.conversationContext?.is_directed_at_recipient && (
+            <span className="pill pill-active">Direct Threat to Recipient</span>
+          )}
+          {analysis.audioTranscription?.mode && (
+            <span className="pill pill-idle">
+              Audio STT: {analysis.audioTranscription.mode === 'whisper' ? 'Local Whisper' : 'Browser Speech'}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Score + Progress Bar */}
       <div className="risk-score-section">
         <div className="risk-score-row">
@@ -56,10 +81,15 @@ export default function RiskCard({ analysis }) {
         </div>
         <div className="progress-scale">
           <span>0 (Safe)</span>
-          <span>35 (Medium)</span>
+          <span>30 (Medium)</span>
           <span>70 (High)</span>
           <span>100</span>
         </div>
+        {analysis.scoreNote && (
+          <p className="muted" style={{ fontSize: '0.78rem', marginTop: '0.45rem', marginBottom: 0 }}>
+            {analysis.scoreNote}
+          </p>
+        )}
       </div>
 
       {/* Transcript */}
@@ -70,9 +100,41 @@ export default function RiskCard({ analysis }) {
         </div>
       </div>
 
-      {/* Suspicious Phrases */}
+      {/* Detected Threat Categories & Confidence (separate from Risk Score) */}
+      {analysis.detectedCategories?.length > 0 && (
+        <div className="risk-section">
+          <div className="section-label">Detected Threat Categories &amp; Detection Confidence</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+            {analysis.detectedCategories.map((cat) => (
+              <div
+                key={cat.category}
+                style={{
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border)',
+                  background: 'var(--bg)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                  <strong>{cat.label}</strong>
+                  <span className="muted" style={{ fontSize: '0.82rem' }}>
+                    Confidence: {Math.round(Number(cat.confidence || 0) * 100)}%
+                  </span>
+                </div>
+                {cat.explanation && (
+                  <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.83rem' }}>
+                    {cat.explanation}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Suspicious Phrases / Evidence */}
       <div className="risk-section">
-        <div className="section-label">Suspicious Phrases Detected</div>
+        <div className="section-label">Supporting Evidence Phrases</div>
         {analysis.suspiciousPhrases?.length > 0 ? (
           <div className="phrase-chips">
             {analysis.suspiciousPhrases.map((phrase) => (

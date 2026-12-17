@@ -103,6 +103,17 @@ def test_variations_abbreviations_and_hinglish():
     )
 
 
+def test_reported_scam_incident_recognized_without_accusing_user():
+    text = "Someone called me pretending to be a police officer and threatened to arrest me unless I transferred money."
+    res = detect_scam(text)
+    assert res["overall_assessment"] == "normal"
+    assert res["conversation_context"]["is_quoted"] is True
+    assert res["conversation_context"]["is_reported_incident"] is True
+    assert res["conversation_context"]["is_directed_at_recipient"] is False
+    assert "reported suspicious incident" in res["explanation"].lower()
+    assert "1930" in res["recommended_action"]
+
+
 def test_ambiguous_insufficient_context():
     for text in (
         "Please verify your details urgently before 5 PM today.",

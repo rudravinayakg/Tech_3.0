@@ -89,33 +89,37 @@ export function writeLocalSpamHistory(list) {
   localStorage.setItem(LOCAL_SPAM_HISTORY_KEY, JSON.stringify(list.slice(0, 60)));
 }
 
+const ENABLE_CALLS_API = import.meta.env.VITE_ENABLE_CALLS_API === 'true';
+
 export async function getIncomingCallEvents() {
+  if (!ENABLE_CALLS_API) {
+    return { calls: readLocalSpamHistory().slice(0, 5), isDemo: true };
+  }
   try {
     const { data } = await apiClient.get('/calls/incoming');
     return { calls: data.calls || [], isDemo: false };
   } catch (err) {
-    if (!err.isNetworkError) throw err;
+    if (!err.isNetworkError && err.status !== 404) throw err;
     return { calls: readLocalSpamHistory().slice(0, 5), isDemo: true };
   }
 }
 
 export async function getSpamCallHistory() {
+  if (!ENABLE_CALLS_API) {
+    return { history: readLocalSpamHistory(), isDemo: true };
+  }
   try {
     const { data } = await apiClient.get('/calls/history');
     return { history: data.history || [], isDemo: false };
   } catch (err) {
-    if (!err.isNetworkError) throw err;
+    if (!err.isNetworkError && err.status !== 404) throw err;
     return { history: readLocalSpamHistory(), isDemo: true };
   }
 }
 
 export async function checkCallerRisk(phoneNumber) {
   const cleaned = phoneNumber.trim();
-  try {
-    const { data } = await apiClient.post('/calls/check', { phoneNumber: cleaned });
-    return { ...(data.callResult || data), isDemo: false };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
+  const buildDemoResult = () => {
     const digits = cleaned.replace(/\D/g, '');
     const lastDigit = Number(digits.slice(-1) || 0);
 
@@ -145,19 +149,22 @@ export async function checkCallerRisk(phoneNumber) {
       timestamp: new Date().toISOString(),
       reported: false,
     };
+  };
+
+  if (!ENABLE_CALLS_API) {
+    return buildDemoResult();
+  }
+  try {
+    const { data } = await apiClient.post('/calls/check', { phoneNumber: cleaned });
+    return { ...(data.callResult || data), isDemo: false };
+  } catch (err) {
+    if (!err.isNetworkError && err.status !== 404) throw err;
+    return buildDemoResult();
   }
 }
 
 export async function reportSuspiciousNumber(callRecord) {
-  try {
-    const { data } = await apiClient.post('/calls/report', {
-      phoneNumber: callRecord.phoneNumber,
-      reason: callRecord.reason,
-      riskScore: callRecord.riskScore,
-    });
-    return { ...data, isDemo: false };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
+  const saveLocalReport = () => {
     const history = readLocalSpamHistory().map((item) =>
       item.id === callRecord.id || item.phoneNumber === callRecord.phoneNumber
         ? { ...item, reported: true }
@@ -169,6 +176,21 @@ export async function reportSuspiciousNumber(callRecord) {
       message: `DEMO: Reported ${callRecord.phoneNumber} to local spam registry.`,
       isDemo: true,
     };
+  };
+
+  if (!ENABLE_CALLS_API) {
+    return saveLocalReport();
+  }
+  try {
+    const { data } = await apiClient.post('/calls/report', {
+      phoneNumber: callRecord.phoneNumber,
+      reason: callRecord.reason,
+      riskScore: callRecord.riskScore,
+    });
+    return { ...data, isDemo: false };
+  } catch (err) {
+    if (!err.isNetworkError && err.status !== 404) throw err;
+    return saveLocalReport();
   }
 }
 

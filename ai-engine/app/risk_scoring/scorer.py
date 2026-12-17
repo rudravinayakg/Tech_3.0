@@ -34,6 +34,19 @@ def compute_risk_assessment(
 ) -> Tuple[int, RiskLevel, bool, str, List[DetectedCategory], List[str]]:
     """Compute overall heuristic risk score, level, categories, and recommended actions."""
     if not raw_detections:
+        if any("reported suspicious incident" in s.lower() for s in context_signals):
+            return (
+                15,
+                "Low",
+                False,
+                "Reported suspicious incident recognized (third-person report, not an active threat issued by the speaker). If targeted, preserve evidence and report via 1930.",
+                [],
+                [
+                    "Do not transfer money or share OTP/banking details with the reported caller.",
+                    "Preserve call logs and message screenshots.",
+                    "Report suspicious impersonation attempts at https://cybercrime.gov.in/ or helpline 1930.",
+                ],
+            )
         return (
             5,
             "Low",

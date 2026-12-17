@@ -41,13 +41,13 @@ export default function RiskDetection() {
               AI Coercion &amp; Scam Risk Analyzer
             </h3>
             <p className="muted" style={{ margin: '0.3rem 0 0' }}>
-              Test the demonstration cases below or enter any conversation text. Results use{' '}
-              <code>riskService.js</code>, ready for Member 3&apos;s AI/ML model output.
+              Test the sample conversations below or enter any conversation text for real-time
+              contextual analysis powered by the backend AI engine.
             </p>
           </div>
           <span className="pill pill-info">
             <Sparkles size={14} />
-            Demo AI Cases Ready
+            Live AI Engine
           </span>
         </div>
 
