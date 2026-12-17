@@ -1,55 +1,105 @@
 import { useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldProvider, useShield } from './context/ShieldContext';
-import Navbar from './components/Navbar';
-import StatusBanner from './components/StatusBanner';
-import WarningModal from './components/WarningModal';
-import WelcomePage from './pages/WelcomePage';
-import DashboardPage from './pages/DashboardPage';
-import MonitorPage from './pages/MonitorPage';
-import RiskAnalysisPage from './pages/RiskAnalysisPage';
-import ContactsPage from './pages/ContactsPage';
-import IncidentsPage from './pages/IncidentsPage';
-import EmergencyPage from './pages/EmergencyPage';
+import Sidebar from './components/Sidebar';
+import Header from './components/Header';
+import AlertModal from './components/AlertModal';
+import Login from './pages/Login';
+import Register from './pages/Register';
+import Dashboard from './pages/Dashboard';
+import Monitoring from './pages/Monitoring';
+import RiskDetection from './pages/RiskDetection';
+import TrustedContacts from './pages/TrustedContacts';
+import Reports from './pages/Reports';
+import About from './pages/About';
 
-function AppShell() {
-  const { user } = useShield();
-  const [activePage, setActivePage] = useState('dashboard');
+const PAGE_TITLES = {
+  '/': 'Home Dashboard',
+  '/monitoring': 'Live Monitoring',
+  '/risk-detection': 'AI Risk Detection',
+  '/contacts': 'Trusted Contacts',
+  '/reports': 'Report Assistance',
+  '/about': 'About & Settings',
+};
 
-  const renderPage = () => {
-    if (!user) return <WelcomePage />;
-    switch (activePage) {
-      case 'monitor':
-        return <MonitorPage />;
-      case 'risk':
-        return <RiskAnalysisPage />;
-      case 'contacts':
-        return <ContactsPage />;
-      case 'incidents':
-        return <IncidentsPage />;
-      case 'emergency':
-        return <EmergencyPage />;
-      case 'dashboard':
-      default:
-        return <DashboardPage onNavigate={setActivePage} />;
-    }
-  };
+function ProtectedLayout() {
+  const { user, activeWarning, setActiveWarning } = useShield();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const pageTitle = PAGE_TITLES[location.pathname] || 'Digital Arrest & Coercion Shield';
 
   return (
-    <div className="app-shell">
-      <Navbar activePage={activePage} onNavigate={setActivePage} />
-      <main className="main-content">
-        {user && <StatusBanner />}
-        {renderPage()}
-      </main>
-      <WarningModal onNavigate={setActivePage} />
+    <div className="dashboard-layout">
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+
+      <div className="dashboard-main">
+        <Header title={pageTitle} onOpenMenu={() => setSidebarOpen(true)} />
+
+        <main className="page-container">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/monitoring" element={<Monitoring />} />
+            <Route path="/risk-detection" element={<RiskDetection />} />
+            <Route path="/contacts" element={<TrustedContacts />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/about" element={<About />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
+      </div>
+
+      {/* Live High-Risk Warning Modal */}
+      <AlertModal
+        isOpen={Boolean(activeWarning)}
+        title={activeWarning?.title || 'High-Risk Coercion Warning'}
+        message={`Risk Score ${activeWarning?.riskScore ?? 0}/100 detected. Do NOT transfer money, share OTPs, or stay isolated on the call.`}
+        confirmLabel="Alert Trusted Contacts"
+        cancelLabel="Dismiss"
+        variant="danger"
+        onConfirm={() => {
+          setActiveWarning(null);
+          navigate('/contacts');
+        }}
+        onCancel={() => setActiveWarning(null)}
+      >
+        {activeWarning?.detectedLabels?.length > 0 && (
+          <div className="phrase-chips" style={{ marginTop: '0.5rem' }}>
+            {activeWarning.detectedLabels.map((lbl) => (
+              <span key={lbl} className="phrase-chip chip-high">
+                {lbl}
+              </span>
+            ))}
+          </div>
+        )}
+      </AlertModal>
     </div>
+  );
+}
+
+function AppRoutes() {
+  const { user } = useShield();
+
+  return (
+    <Routes>
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
+      <Route path="/*" element={<ProtectedLayout />} />
+    </Routes>
   );
 }
 
 export default function App() {
   return (
-    <ShieldProvider>
-      <AppShell />
-    </ShieldProvider>
+    <BrowserRouter>
+      <ShieldProvider>
+        <AppRoutes />
+      </ShieldProvider>
+    </BrowserRouter>
   );
 }

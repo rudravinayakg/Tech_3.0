@@ -1,45 +1,70 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api, setUnauthorizedHandler } from '../services/api';
-import { connectSocket, disconnectSocket } from '../services/socket';
+import { setUnauthorizedHandler } from '../services/api';
+import { startMonitoringSession, stopMonitoringSession, submitAudioForAnalysis } from '../services/monitoringService';
+import { analyzeConversation, normalizeRiskResult, runDemoRiskAnalysis } from '../services/riskService';
+import {
+  addContact,
+  deleteContact,
+  getContacts,
+  sendEmergencyAlert,
+  updateContact,
+} from '../services/contactService';
+import { getIncidents, saveLocalIncident } from '../services/reportService';
+import { connectSocket, disconnectSocket, emitMonitoringStatus } from '../services/socketService';
 import { useNotifications } from '../hooks/useNotifications';
 
 const ShieldContext = createContext(null);
 
 function readStoredUser() {
   try {
-    const raw = localStorage.getItem('cs_user');
+    const raw = localStorage.getItem('dacs_user');
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 }
 
+const INITIAL_DEMO_ALERTS = [
+  {
+    id: 'demo-alert-1',
+    title: 'Fake CBI / Digital Arrest Coercion',
+    riskScore: 92,
+    riskLevel: 'HIGH',
+    detectedLabels: ['Pay immediately', 'you will be arrested', 'Do not tell anyone'],
+    createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
+  },
+];
+
 export function ShieldProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem('cs_token') || '');
+  const [token, setToken] = useState(() => localStorage.getItem('dacs_token') || '');
   const [user, setUser] = useState(readStoredUser);
+  const [isDemoMode, setIsDemoMode] = useState(() => localStorage.getItem('dacs_demo') === 'true');
   const [protectionOn, setProtectionOn] = useState(false);
   const [activeSession, setActiveSession] = useState(null);
-  const [latestAnalysis, setLatestAnalysis] = useState(null);
+  const [latestAnalysis, setLatestAnalysis] = useState(() =>
+    runDemoRiskAnalysis('Pay immediately or you will be arrested. Do not tell anyone.')
+  );
   const [transcriptFeed, setTranscriptFeed] = useState([]);
-  const [alerts, setAlerts] = useState([]);
-  const [activeWarning, setActiveWarning] = useState(null);
+  const [alerts, setAlerts] = useState(INITIAL_DEMO_ALERTS);
   const [contacts, setContacts] = useState([]);
   const [incidents, setIncidents] = useState([]);
+  const [activeWarning, setActiveWarning] = useState(null);
+  const [privacySettings, setPrivacySettings] = useState({
+    storeLocalHistory: true,
+    requireEmergencyConfirm: true,
+  });
 
   const { permission: notifPermission, enableNotifications, notifyScam } = useNotifications();
 
   const logout = useCallback(() => {
-    localStorage.removeItem('cs_token');
-    localStorage.removeItem('cs_user');
+    localStorage.removeItem('dacs_token');
+    localStorage.removeItem('dacs_user');
+    localStorage.removeItem('dacs_demo');
     setToken('');
     setUser(null);
+    setIsDemoMode(false);
     setProtectionOn(false);
     setActiveSession(null);
-    setAlerts([]);
-    setContacts([]);
-    setIncidents([]);
-    setLatestAnalysis(null);
-    setTranscriptFeed([]);
     setActiveWarning(null);
     disconnectSocket();
   }, []);
@@ -49,21 +74,19 @@ export function ShieldProvider({ children }) {
     return () => setUnauthorizedHandler(null);
   }, [logout]);
 
-  const refreshData = useCallback(async (authToken) => {
-    if (!authToken) return;
+  const refreshData = useCallback(async () => {
+    if (!token) return;
     try {
-      const [alertsRes, contactsRes, incidentsRes] = await Promise.all([
-        api.getAlerts(authToken),
-        api.getContacts(authToken),
-        api.getIncidents(authToken)
-      ]);
-      setAlerts(alertsRes.alerts || []);
+      const [contactsRes, incidentsRes] = await Promise.all([getContacts(), getIncidents()]);
       setContacts(contactsRes.contacts || []);
       setIncidents(incidentsRes.incidents || []);
+      if (contactsRes.isDemo || incidentsRes.isDemo) {
+        setIsDemoMode(true);
+      }
     } catch {
-      // 401 is handled globally via setUnauthorizedHandler
+      // handled gracefully
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     if (!token || !user) {
@@ -71,143 +94,205 @@ export function ShieldProvider({ children }) {
       return;
     }
 
-    refreshData(token);
-    const sock = connectSocket(user.id);
+    refreshData();
 
-    sock.on('transcript:update', (payload) => {
-      setTranscriptFeed((prev) => [{ ...payload }, ...prev].slice(0, 30));
-    });
+    // Connect Socket.IO only when not in forced offline demo mode
+    if (!token.startsWith('demo-token-')) {
+      const sock = connectSocket(user.id);
 
-    sock.on('risk:update', (payload) => {
-      if (payload.analysis) {
-        setLatestAnalysis(payload.analysis);
-      }
-    });
+      const handleTranscript = (payload) => {
+        setTranscriptFeed((prev) => [{ ...payload }, ...prev].slice(0, 30));
+      };
+      const handleRisk = (payload) => {
+        if (payload?.analysis || payload?.riskScore !== undefined) {
+          setLatestAnalysis(normalizeRiskResult(payload.analysis || payload));
+        }
+      };
+      const handleAlert = (payload) => {
+        setActiveWarning(payload);
+        setAlerts((prev) => [payload, ...prev].slice(0, 20));
+        notifyScam({
+          title: payload.title || 'High-Risk Scam Alert',
+          body: `Risk Score ${payload.riskScore}/100`,
+        });
+      };
 
-    sock.on('alert:triggered', (payload) => {
-      setActiveWarning(payload);
-      notifyScam({
-        title: payload.title,
-        body: `Risk Score ${payload.riskScore}/100: ${(payload.detectedLabels || []).join(', ')}`
+      sock.on('live-transcript', handleTranscript);
+      sock.on('transcript:update', handleTranscript);
+      sock.on('risk-alert', handleAlert);
+      sock.on('alert:triggered', handleAlert);
+      sock.on('risk:update', handleRisk);
+      sock.on('monitoring-status', (payload) => {
+        if (typeof payload?.active === 'boolean') {
+          setProtectionOn(payload.active);
+        }
       });
-      refreshData(token);
-    });
 
-    return () => {
-      disconnectSocket();
-    };
+      return () => disconnectSocket();
+    }
   }, [token, user, notifyScam, refreshData]);
 
   const saveAuth = useCallback((authData) => {
-    localStorage.setItem('cs_token', authData.token);
-    localStorage.setItem('cs_user', JSON.stringify(authData.user));
+    localStorage.setItem('dacs_token', authData.token);
+    localStorage.setItem('dacs_user', JSON.stringify(authData.user));
+    localStorage.setItem('dacs_demo', authData.isDemo ? 'true' : 'false');
     setToken(authData.token);
     setUser(authData.user);
+    setIsDemoMode(Boolean(authData.isDemo));
   }, []);
 
-  const ensureActiveSession = useCallback(
+  const startMonitoring = useCallback(
     async (sourceType = 'microphone') => {
-      if (!token) return null;
-      if (activeSession?.id || activeSession?._id) {
-        return activeSession;
-      }
-      const res = await api.startSession(token, {
+      const res = await startMonitoringSession({
         sourceType,
-        deviceInfo: navigator.userAgent.slice(0, 80)
+        deviceInfo: navigator.userAgent.slice(0, 80),
       });
       setActiveSession(res.session);
       setProtectionOn(true);
+      emitMonitoringStatus({ active: true, sessionId: res.session?.id });
       return res.session;
     },
-    [token, activeSession]
+    []
   );
 
-  const toggleProtection = useCallback(async () => {
-    if (!token) return;
-    if (!protectionOn) {
-      await ensureActiveSession('microphone');
-    } else {
-      if (activeSession?.id || activeSession?._id) {
-        await api.stopSession(token, activeSession.id || activeSession._id).catch(() => {});
-      }
-      setActiveSession(null);
-      setProtectionOn(false);
-    }
-  }, [token, protectionOn, activeSession, ensureActiveSession]);
+  const stopMonitoring = useCallback(async () => {
+    await stopMonitoringSession(activeSession?.id || activeSession?._id);
+    emitMonitoringStatus({ active: false, sessionId: activeSession?.id });
+    setActiveSession(null);
+    setProtectionOn(false);
+  }, [activeSession]);
 
-  const analyzeTextSubmission = useCallback(
+  const analyzeText = useCallback(
     async (text, source = 'text_input') => {
-      const res = await api.analyzeText(token, {
-        text,
+      const res = await analyzeConversation(text, {
         source,
-        sessionId: activeSession?.id || activeSession?._id
+        sessionId: activeSession?.id || activeSession?._id,
       });
       setLatestAnalysis(res.analysis);
-      if (res.alert) {
-        setActiveWarning({
-          ...res.alert,
-          incidentId: res.incidentId
-        });
+
+      const newIncident = {
+        id: res.incidentId || `inc-${Date.now()}`,
+        transcript: res.analysis.transcript,
+        riskScore: res.analysis.riskScore,
+        riskLevel: res.analysis.riskLevel,
+        suspiciousPhrases: res.analysis.suspiciousPhrases,
+        explanation: res.analysis.explanation,
+        source: source === 'microphone' ? 'Live Microphone' : 'Text Analysis',
+        createdAt: new Date().toISOString(),
+      };
+
+      if (privacySettings.storeLocalHistory) {
+        saveLocalIncident(newIncident);
       }
-      await refreshData(token);
+      setIncidents((prev) => [newIncident, ...prev]);
+
+      if (res.analysis.riskLevel === 'HIGH') {
+        const alertObj = res.alert || {
+          id: `alert-${Date.now()}`,
+          title: 'High-Risk Coercion Pattern Detected',
+          riskScore: res.analysis.riskScore,
+          riskLevel: res.analysis.riskLevel,
+          detectedLabels: res.analysis.suspiciousPhrases,
+          createdAt: new Date().toISOString(),
+        };
+        setAlerts((prev) => [alertObj, ...prev]);
+        setActiveWarning(alertObj);
+      }
+
       return res;
     },
-    [token, activeSession, refreshData]
+    [activeSession, privacySettings.storeLocalHistory]
   );
 
-  const analyzeAudioSubmission = useCallback(
+  const analyzeAudio = useCallback(
     async (file, fallbackTranscript = '') => {
-      const res = await api.analyzeAudio(token, file, {
+      const res = await submitAudioForAnalysis(file, {
         sessionId: activeSession?.id || activeSession?._id,
         fallbackTranscript,
-        source: 'audio_upload'
       });
-      setLatestAnalysis(res.analysis);
-      if (res.alert) {
-        setActiveWarning({
-          ...res.alert,
-          incidentId: res.incidentId
-        });
-      }
-      await refreshData(token);
-      return res;
+      const normalized = normalizeRiskResult(res.analysis || res, fallbackTranscript);
+      setLatestAnalysis(normalized);
+      await refreshData();
+      return { ...res, analysis: normalized };
     },
-    [token, activeSession, refreshData]
+    [activeSession, refreshData]
   );
 
-  const acknowledgeAlertItem = useCallback(
-    async (alertId) => {
-      if (!token) return;
-      await api.acknowledgeAlert(token, alertId);
-      await refreshData(token);
+  const addContactItem = useCallback(async (payload) => {
+    const res = await addContact(payload);
+    setContacts((prev) => [res.contact, ...prev]);
+    return res;
+  }, []);
+
+  const editContactItem = useCallback(async (id, payload) => {
+    const res = await updateContact(id, payload);
+    setContacts((prev) => prev.map((c) => ((c.id || c._id) === id ? res.contact : c)));
+    return res;
+  }, []);
+
+  const removeContactItem = useCallback(async (id) => {
+    await deleteContact(id);
+    setContacts((prev) => prev.filter((c) => (c.id || c._id) !== id));
+  }, []);
+
+  const triggerEmergencyAlert = useCallback(
+    async ({ userConfirmed, customMessage, includeSummary }) => {
+      return sendEmergencyAlert({
+        userConfirmed,
+        customMessage,
+        includeSummary,
+        incidentId: incidents[0]?.id || incidents[0]?._id || null,
+        contacts,
+      });
     },
-    [token, refreshData]
+    [contacts, incidents]
   );
+
+  const clearLocalDemoData = useCallback(() => {
+    localStorage.removeItem('dacs_demo_incidents');
+    localStorage.removeItem('dacs_demo_contacts');
+    setIncidents([]);
+    setAlerts([]);
+    setTranscriptFeed([]);
+  }, []);
+
+  const suspiciousCount = incidents.filter(
+    (inc) => String(inc.riskLevel).toUpperCase() !== 'LOW'
+  ).length;
 
   return (
     <ShieldContext.Provider
       value={{
         token,
         user,
-        saveAuth,
-        logout,
+        isDemoMode,
         protectionOn,
-        toggleProtection,
-        ensureActiveSession,
         activeSession,
         latestAnalysis,
         transcriptFeed,
         alerts,
-        activeWarning,
-        setActiveWarning,
-        acknowledgeAlertItem,
         contacts,
         incidents,
-        refreshData: () => refreshData(token),
-        analyzeTextSubmission,
-        analyzeAudioSubmission,
+        analyzedCount: incidents.length,
+        suspiciousCount,
+        activeWarning,
+        setActiveWarning,
         notifPermission,
-        enableNotifications
+        enableNotifications,
+        privacySettings,
+        setPrivacySettings,
+        saveAuth,
+        logout,
+        refreshData,
+        startMonitoring,
+        stopMonitoring,
+        analyzeText,
+        analyzeAudio,
+        addContactItem,
+        editContactItem,
+        removeContactItem,
+        triggerEmergencyAlert,
+        clearLocalDemoData,
       }}
     >
       {children}
@@ -216,5 +301,7 @@ export function ShieldProvider({ children }) {
 }
 
 export function useShield() {
-  return useContext(ShieldContext);
+  const ctx = useContext(ShieldContext);
+  if (!ctx) throw new Error('useShield must be used within ShieldProvider');
+  return ctx;
 }

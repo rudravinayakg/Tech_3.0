@@ -1,4 +1,17 @@
-const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+import axios from 'axios';
+
+/**
+ * Central Axios HTTP client for Digital Arrest & Coercion Shield.
+ *
+ * Configuration:
+ * - Set VITE_API_BASE_URL in .env (e.g. http://localhost:5000/api) for direct backend calls.
+ * - Leave blank (or use '/api') in local dev to route through Vite's /api proxy.
+ *
+ * Note for Member 2 (Backend Developer):
+ * Proposed REST endpoints are documented in each service module under src/services/.
+ */
+const rawBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '/api';
+export const API_BASE_URL = rawBase.replace(/\/$/, '');
 
 let unauthorizedHandler = null;
 
@@ -6,115 +19,44 @@ export function setUnauthorizedHandler(fn) {
   unauthorizedHandler = fn;
 }
 
-function getHeaders(token, isJson = true) {
-  const headers = {};
-  if (isJson) headers['Content-Type'] = 'application/json';
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
-}
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 8000,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
 
-async function request(path, options = {}) {
-  let res;
-  try {
-    res = await fetch(`${API_BASE}${path}`, options);
-  } catch {
-    throw new Error('Cannot reach backend server. Ensure the Node.js backend is running on port 5000.');
+// Attach Bearer token from localStorage if present
+apiClient.interceptors.request.use((config) => {
+  const token = localStorage.getItem('dacs_token');
+  if (token && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
+  return config;
+});
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (res.status === 401 && unauthorizedHandler && !path.startsWith('/api/auth/')) {
+// Normalize errors and handle 401 globally
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status;
+    const url = error.config?.url || '';
+    if (status === 401 && unauthorizedHandler && !url.includes('/auth/')) {
       unauthorizedHandler();
     }
-    const err = new Error(data.error || data.detail || `Request failed (${res.status})`);
-    err.status = res.status;
-    throw err;
+    const message =
+      error.response?.data?.error ||
+      error.response?.data?.detail ||
+      error.response?.data?.message ||
+      (error.code === 'ECONNABORTED' || !error.response
+        ? 'Backend server unreachable. Running in local demo mode.'
+        : `Request failed (${status})`);
+    const normalized = new Error(message);
+    normalized.status = status;
+    normalized.isNetworkError = !error.response;
+    return Promise.reject(normalized);
   }
-  return data;
-}
+);
 
-export const api = {
-  health: () => request('/api/health'),
-  register: (payload) =>
-    request('/api/auth/register', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    }),
-  login: (payload) =>
-    request('/api/auth/login', {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(payload)
-    }),
-  startSession: (token, payload) =>
-    request('/api/sessions/start', {
-      method: 'POST',
-      headers: getHeaders(token),
-      body: JSON.stringify(payload)
-    }),
-  stopSession: (token, sessionId) =>
-    request('/api/sessions/stop', {
-      method: 'POST',
-      headers: getHeaders(token),
-      body: JSON.stringify({ sessionId })
-    }),
-  analyzeText: (token, payload) =>
-    request('/api/analysis/text', {
-      method: 'POST',
-      headers: getHeaders(token),
-      body: JSON.stringify(payload)
-    }),
-  analyzeAudio: (token, file, { sessionId, fallbackTranscript, source = 'audio_upload' } = {}) => {
-    const form = new FormData();
-    form.append('audio', file);
-    if (sessionId) form.append('sessionId', sessionId);
-    if (fallbackTranscript) form.append('fallbackTranscript', fallbackTranscript);
-    form.append('source', source);
-    return request('/api/analysis/audio', {
-      method: 'POST',
-      headers: getHeaders(token, false),
-      body: form
-    });
-  },
-  getAlerts: (token) =>
-    request('/api/alerts', {
-      headers: getHeaders(token)
-    }),
-  acknowledgeAlert: (token, id) =>
-    request(`/api/alerts/${id}/acknowledge`, {
-      method: 'PATCH',
-      headers: getHeaders(token)
-    }),
-  getContacts: (token) =>
-    request('/api/contacts', {
-      headers: getHeaders(token)
-    }),
-  addContact: (token, payload) =>
-    request('/api/contacts', {
-      method: 'POST',
-      headers: getHeaders(token),
-      body: JSON.stringify(payload)
-    }),
-  deleteContact: (token, id) =>
-    request(`/api/contacts/${id}`, {
-      method: 'DELETE',
-      headers: getHeaders(token)
-    }),
-  notifyEmergency: (token, payload) =>
-    request('/api/emergency/notify', {
-      method: 'POST',
-      headers: getHeaders(token),
-      body: JSON.stringify(payload)
-    }),
-  getIncidents: (token) =>
-    request('/api/reports', {
-      headers: getHeaders(token)
-    }),
-  createReport: (token, payload) =>
-    request('/api/reports', {
-      method: 'POST',
-      headers: getHeaders(token),
-      body: JSON.stringify(payload)
-    })
-};
+export default apiClient;

@@ -160,6 +160,11 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
     }
   }, []);
 
+  const clearLiveSpeechText = useCallback(() => {
+    liveTextRef.current = '';
+    setLiveSpeechText('');
+  }, []);
+
   return {
     permissionState,
     isRecording,
@@ -168,6 +173,7 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
     speechSupported,
     error,
     startRecording,
-    stopRecording
+    stopRecording,
+    clearLiveSpeechText
   };
 }

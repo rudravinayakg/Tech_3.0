@@ -1,0 +1,238 @@
+import apiClient from './api';
+
+/**
+ * AI Risk Detection Service (Member 3 - AI/ML Integration Point)
+ *
+ * Expected AI/ML Result Contract:
+ * {
+ *   "transcript": "Sample conversation",
+ *   "riskScore": 85,
+ *   "riskLevel": "HIGH", // "LOW" | "MEDIUM" | "HIGH"
+ *   "suspiciousPhrases": ["Pay immediately", "You will be arrested"],
+ *   "explanation": "Threatening language and urgent payment demand",
+ *   "recommendations": ["Do not transfer money", "Contact a trusted person"]
+ * }
+ *
+ * Proposed Backend Endpoint (Member 2 + Member 3):
+ * - POST /analysis/text -> { text, source, sessionId } => { analysis, alert, incidentId }
+ *
+ * IMPORTANT: When the AI/ML backend is offline, this service returns clearly labeled
+ * demonstration results so the UI can be tested end-to-end without misrepresenting
+ * simple demo rules as real AI intelligence.
+ */
+
+export const DEMO_SAMPLE_CASES = [
+  {
+    id: 'case-low',
+    label: 'Case 1: Normal Conversation (Low Risk)',
+    transcript: 'Hello, how are you?',
+  },
+  {
+    id: 'case-medium',
+    label: 'Case 2: Suspicious Investigation Claim (Medium Risk)',
+    transcript: 'Your bank account is under police investigation.',
+  },
+  {
+    id: 'case-high',
+    label: 'Case 3: Digital Arrest & Coercion (High Risk)',
+    transcript: 'Pay immediately or you will be arrested. Do not tell anyone.',
+  },
+];
+
+/**
+ * Normalize any AI/backend response into a consistent frontend model.
+ */
+export function normalizeRiskResult(raw, fallbackTranscript = '') {
+  const score = Math.max(0, Math.min(100, Number(raw?.riskScore ?? 0)));
+  const rawLevel = String(raw?.riskLevel || '').toUpperCase();
+  const riskLevel =
+    rawLevel === 'HIGH' || rawLevel === 'MEDIUM' || rawLevel === 'LOW'
+      ? rawLevel
+      : score >= 70
+      ? 'HIGH'
+      : score >= 35
+      ? 'MEDIUM'
+      : 'LOW';
+
+  return {
+    transcript: raw?.transcript || fallbackTranscript,
+    riskScore: score,
+    riskLevel,
+    suspiciousPhrases: Array.isArray(raw?.suspiciousPhrases)
+      ? raw.suspiciousPhrases
+      : Array.isArray(raw?.detectedLabels)
+      ? raw.detectedLabels
+      : [],
+    explanation:
+      raw?.explanation ||
+      raw?.summary ||
+      (riskLevel === 'HIGH'
+        ? 'High-risk coercion or impersonation pattern detected.'
+        : riskLevel === 'MEDIUM'
+        ? 'Potentially suspicious authority or financial claim detected.'
+        : 'No coercive or digital-arrest scam indicators detected.'),
+    recommendations:
+      Array.isArray(raw?.recommendations) && raw.recommendations.length > 0
+        ? raw.recommendations
+        : defaultRecommendations(riskLevel),
+    isDemo: Boolean(raw?.isDemo),
+    analyzedAt: raw?.analyzedAt || new Date().toISOString(),
+  };
+}
+
+function defaultRecommendations(riskLevel) {
+  if (riskLevel === 'HIGH') {
+    return [
+      'Do not transfer money, share OTPs, or reveal bank/UPI details.',
+      'Disconnect the call immediately — real Police/CBI/ED never conduct "digital arrests".',
+      'Contact a trusted family member right away to verify the situation.',
+      'Report the incident on cybercrime.gov.in or call 1930.',
+    ];
+  }
+  if (riskLevel === 'MEDIUM') {
+    return [
+      'Verify the caller identity independently via official bank or government numbers.',
+      'Do not share Aadhaar, PAN, OTP, or account credentials over phone/video.',
+      'Consult a trusted family member before taking any action.',
+    ];
+  }
+  return [
+    'Conversation appears safe. Continue staying vigilant against unsolicited calls.',
+    'Never share OTPs or transfer money under pressure.',
+  ];
+}
+
+/**
+ * Demonstration-only risk estimator used when AI/ML backend is not connected.
+ * Replace or bypass by connecting Member 3's AI/ML endpoint.
+ */
+export function runDemoRiskAnalysis(transcript) {
+  const text = (transcript || '').trim();
+  const lower = text.toLowerCase();
+
+  // Exact demo cases from specification
+  if (lower === 'hello, how are you?' || lower === 'hello, how are you') {
+    return normalizeRiskResult({
+      transcript: text,
+      riskScore: 8,
+      riskLevel: 'LOW',
+      suspiciousPhrases: [],
+      explanation: 'Demo result: Friendly greeting with no threat, urgency, or payment demand.',
+      recommendations: defaultRecommendations('LOW'),
+      isDemo: true,
+    });
+  }
+
+  if (lower.includes('your bank account is under police investigation')) {
+    return normalizeRiskResult({
+      transcript: text,
+      riskScore: 54,
+      riskLevel: 'MEDIUM',
+      suspiciousPhrases: ['bank account', 'police investigation'],
+      explanation:
+        'Demo result: Mentions law enforcement investigation linked to a bank account, a common pretext in impersonation scams.',
+      recommendations: defaultRecommendations('MEDIUM'),
+      isDemo: true,
+    });
+  }
+
+  if (
+    lower.includes('pay immediately') &&
+    (lower.includes('arrested') || lower.includes('do not tell anyone'))
+  ) {
+    return normalizeRiskResult({
+      transcript: text,
+      riskScore: 92,
+      riskLevel: 'HIGH',
+      suspiciousPhrases: ['Pay immediately', 'you will be arrested', 'Do not tell anyone'],
+      explanation:
+        'Demo result: Combines urgent payment demand, threat of arrest, and secrecy/isolation — classic Digital Arrest coercion.',
+      recommendations: defaultRecommendations('HIGH'),
+      isDemo: true,
+    });
+  }
+
+  // General demo heuristic for arbitrary user input
+  const rules = [
+    { phrase: 'pay immediately', weight: 32 },
+    { phrase: 'transfer money', weight: 28 },
+    { phrase: 'you will be arrested', weight: 32 },
+    { phrase: 'digital arrest', weight: 35 },
+    { phrase: 'do not tell anyone', weight: 25 },
+    { phrase: 'do not disconnect', weight: 22 },
+    { phrase: 'cbi', weight: 20 },
+    { phrase: 'police investigation', weight: 25 },
+    { phrase: 'money laundering', weight: 25 },
+    { phrase: 'aadhaar', weight: 15 },
+    { phrase: 'otp', weight: 22 },
+    { phrase: 'upi pin', weight: 25 },
+    { phrase: 'account will be frozen', weight: 22 },
+    { phrase: 'warrant', weight: 22 },
+    { phrase: 'bank account', weight: 16 },
+  ];
+
+  const matched = [];
+  let score = 5;
+  for (const rule of rules) {
+    if (lower.includes(rule.phrase)) {
+      matched.push(rule.phrase);
+      score += rule.weight;
+    }
+  }
+  score = Math.min(98, score);
+
+  const riskLevel = score >= 70 ? 'HIGH' : score >= 35 ? 'MEDIUM' : 'LOW';
+  const explanation =
+    matched.length > 0
+      ? `Demo result: Detected ${matched.length} potentially coercive or impersonation indicator(s). Connect AI/ML backend for full NLP scoring.`
+      : 'Demo result: No obvious scam indicators found in sample text.';
+
+  return normalizeRiskResult({
+    transcript: text,
+    riskScore: score,
+    riskLevel,
+    suspiciousPhrases: matched,
+    explanation,
+    recommendations: defaultRecommendations(riskLevel),
+    isDemo: true,
+  });
+}
+
+/**
+ * Analyze conversation text via backend AI endpoint, with demo fallback if backend is offline.
+ */
+export async function analyzeConversation(transcript, { source = 'text_input', sessionId } = {}) {
+  try {
+    const { data } = await apiClient.post('/analysis/text', {
+      text: transcript,
+      source,
+      sessionId,
+    });
+    const rawAnalysis = data.analysis || data;
+    return {
+      analysis: normalizeRiskResult({ ...rawAnalysis, isDemo: false }, transcript),
+      alert: data.alert || null,
+      incidentId: data.incidentId || null,
+      isDemo: false,
+    };
+  } catch (err) {
+    if (!err.isNetworkError) throw err;
+    const analysis = runDemoRiskAnalysis(transcript);
+    return {
+      analysis,
+      alert:
+        analysis.riskLevel === 'HIGH'
+          ? {
+              id: `demo-alert-${Date.now()}`,
+              title: 'High-Risk Digital Arrest / Coercion Pattern',
+              riskScore: analysis.riskScore,
+              riskLevel: analysis.riskLevel,
+              detectedLabels: analysis.suspiciousPhrases,
+              createdAt: new Date().toISOString(),
+            }
+          : null,
+      incidentId: `demo-inc-${Date.now()}`,
+      isDemo: true,
+    };
+  }
+}
