@@ -4,17 +4,19 @@ import re
 from typing import List
 
 
-_WHITESPACE_RE = re.compile(r"\s+")
+_MULTI_SPACE_RE = re.compile(r"[^\S\n]+")
+_MULTI_NEWLINE_RE = re.compile(r"\n{2,}")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
 def clean_text(raw_text: str) -> str:
-    """Normalize whitespace and strip control characters while preserving punctuation."""
+    """Normalize whitespace and strip control characters while preserving newlines and punctuation."""
     if not raw_text:
         return ""
     cleaned = raw_text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned = re.sub(r"[^\S\n]+", " ", cleaned)
-    cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
+    cleaned = _MULTI_SPACE_RE.sub(" ", cleaned)
+    cleaned = "\n".join(line.strip() for line in cleaned.split("\n"))
+    cleaned = _MULTI_NEWLINE_RE.sub("\n", cleaned).strip()
     return cleaned
 
 

@@ -80,3 +80,17 @@ def test_transcribe_fallback_endpoint():
     body = res.json()
     assert body["transcript"] == "I am a CBI officer. Transfer money now."
     assert body["mode"] in ("client_transcript", "whisper", "fallback_mock")
+
+
+def test_clean_text_preserves_newlines_for_multiline_chat():
+    from app.preprocessing.text_cleaner import clean_text, split_sentences
+
+    raw = "I am calling from CBI\n\nDo not disconnect this call\nTransfer Rs 50,000 immediately"
+    cleaned = clean_text(raw)
+    assert "\n" in cleaned
+    parts = split_sentences(cleaned)
+    assert parts == [
+        "I am calling from CBI",
+        "Do not disconnect this call",
+        "Transfer Rs 50,000 immediately",
+    ]
