@@ -150,14 +150,35 @@ export default function RiskCard({ analysis }) {
         )}
       </div>
 
-      {/* Explanation */}
+      {/* Explanation & Contextual Summary */}
       <div className="risk-section">
         <div className="section-label">Reason for Warning</div>
-        <div className="explanation-box">
-          <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
-          <span>{analysis.explanation}</span>
+        <div className="explanation-box" style={{ flexDirection: 'column', gap: '0.4rem' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+            <Info size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <span>{analysis.summary || analysis.explanation}</span>
+          </div>
+          {analysis.summary && analysis.explanation && analysis.summary !== analysis.explanation && (
+            <div className="muted" style={{ fontSize: '0.84rem', paddingLeft: '1.5rem' }}>
+              {analysis.explanation}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Approach Stages Detected (when multi-stage signals appear) */}
+      {analysis.conversationContext?.approach_stages?.length > 0 && (
+        <div className="risk-section">
+          <div className="section-label">Coercion Approach Stages</div>
+          <div className="phrase-chips">
+            {analysis.conversationContext.approach_stages.map((st) => (
+              <span key={st} className="pill pill-info" style={{ textTransform: 'capitalize' }}>
+                {st.replaceAll('_', ' ')}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Recommended Actions */}
       <div className="risk-section">

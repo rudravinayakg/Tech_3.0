@@ -123,8 +123,18 @@ export function ShieldProvider({ children }) {
         }
       };
       const handleAlert = (payload) => {
-        setActiveWarning(payload);
-        setAlerts((prev) => [payload, ...prev].slice(0, 20));
+        const incomingId = String(payload?.alertId || payload?.id || payload?._id || '');
+        setAlerts((prev) => {
+          if (incomingId && prev.some((a) => String(a?.alertId || a?.id || a?._id || '') === incomingId)) {
+            return prev;
+          }
+          return [payload, ...prev].slice(0, 20);
+        });
+        setActiveWarning((prev) => {
+          const prevId = String(prev?.alertId || prev?.id || prev?._id || '');
+          if (incomingId && prevId === incomingId) return prev;
+          return payload;
+        });
         notifyScam({
           title: payload.title || 'High-Risk Scam Alert',
           body: `Risk Score ${payload.riskScore}/100`,
@@ -232,8 +242,18 @@ export function ShieldProvider({ children }) {
           detectedLabels: res.analysis.suspiciousPhrases,
           createdAt: new Date().toISOString(),
         };
-        setAlerts((prev) => [alertObj, ...prev]);
-        setActiveWarning(alertObj);
+        const incomingId = String(alertObj.alertId || alertObj.id || alertObj._id || '');
+        setAlerts((prev) => {
+          if (incomingId && prev.some((a) => String(a?.alertId || a?.id || a?._id || '') === incomingId)) {
+            return prev;
+          }
+          return [alertObj, ...prev].slice(0, 20);
+        });
+        setActiveWarning((prev) => {
+          const prevId = String(prev?.alertId || prev?.id || prev?._id || '');
+          if (incomingId && prevId === incomingId) return prev;
+          return alertObj;
+        });
       }
 
       return res;
@@ -267,8 +287,18 @@ export function ShieldProvider({ children }) {
           detectedLabels: normalized.suspiciousPhrases,
           createdAt: new Date().toISOString(),
         };
-        setAlerts((prev) => [alertObj, ...prev]);
-        setActiveWarning(alertObj);
+        const incomingId = String(alertObj.alertId || alertObj.id || alertObj._id || '');
+        setAlerts((prev) => {
+          if (incomingId && prev.some((a) => String(a?.alertId || a?.id || a?._id || '') === incomingId)) {
+            return prev;
+          }
+          return [alertObj, ...prev].slice(0, 20);
+        });
+        setActiveWarning((prev) => {
+          const prevId = String(prev?.alertId || prev?.id || prev?._id || '');
+          if (incomingId && prevId === incomingId) return prev;
+          return alertObj;
+        });
         notifyScam({
           title: alertObj.title || 'High-Risk Scam Alert',
           body: `Risk Score ${alertObj.riskScore}/100`,

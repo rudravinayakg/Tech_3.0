@@ -8,7 +8,8 @@ from typing import Any, Dict, List, Optional
 
 DEFAULT_DATASET_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "sample_conversations.jsonl"
 VALID_LABELS = {"suspicious", "normal", "uncertain"}
-VALID_SPLITS = {"train", "test"}
+VALID_SPLITS = {"train", "val", "test"}
+VALID_SEVERITIES = {"low", "medium", "high"}
 REQUIRED_FIELDS = {"id", "split", "group", "text", "label", "categories", "evidence", "explanation"}
 
 
@@ -22,6 +23,8 @@ class ConversationSample:
     categories: List[str]
     evidence: List[str]
     explanation: str
+    context_metadata: Optional[Dict[str, Any]] = None
+    expected_risk_severity: str = "low"
 
 
 def load_sample_conversations(
@@ -56,6 +59,11 @@ def load_sample_conversations(
         if split and item_split != split:
             continue
 
+        default_sev = "high" if label == "suspicious" and len(item.get("categories", [])) >= 2 else ("medium" if label == "suspicious" else "low")
+        sev = str(item.get("expected_risk_severity") or default_sev).lower()
+        if sev not in VALID_SEVERITIES:
+            raise ValueError(f"Invalid expected_risk_severity '{sev}' at sample index {idx}")
+
         samples.append(
             ConversationSample(
                 id=item["id"],
@@ -66,6 +74,8 @@ def load_sample_conversations(
                 categories=list(item.get("categories", [])),
                 evidence=list(item.get("evidence", [])),
                 explanation=item["explanation"],
+                context_metadata=item.get("context_metadata"),
+                expected_risk_severity=sev,
             )
         )
     return samples

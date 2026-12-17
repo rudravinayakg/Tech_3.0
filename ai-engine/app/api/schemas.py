@@ -45,6 +45,7 @@ class ConversationContext(BaseModel):
     is_reported_incident: bool = False
     is_negated: bool = False
     is_directed_at_recipient: bool = False
+    approach_stages: List[str] = Field(default_factory=list)
 
 
 class AnalyzeTextResponse(BaseModel):

@@ -96,6 +96,7 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
     detectedThreats,
     suspiciousPhrases: Array.from(phraseSet),
     scoreNote: raw?.scoreNote || '',
+    summary: raw?.summary || '',
     explanation:
       raw?.explanation ||
       raw?.summary ||
