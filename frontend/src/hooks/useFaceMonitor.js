@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FaceMotionAnalyzer } from '../monitoring/faceMotionAnalyzer';
 
-const INITIAL_METRICS = {
+export const INITIAL_FACE_METRICS = {
   faceDetected: false,
   detectorMode: 'RegionROI',
   bbox: null,
@@ -19,6 +19,9 @@ const INITIAL_METRICS = {
   mouthHistory: [],
   movementHistory: [],
   windowFrames: 0,
+  preserved: false,
+  capturedAt: null,
+  lastSourceMode: '',
 };
 
 function drawHudOverlay(canvas, video, metrics) {
@@ -37,7 +40,7 @@ function drawHudOverlay(canvas, video, metrics) {
     const w = metrics.bbox.width * canvas.width;
     const h = metrics.bbox.height * canvas.height;
 
-    const isRisky = metrics.faceRiskScore >= 40;
+    const isRisky = metrics.faceRiskScore >= 25 || (metrics.reasonTags?.length || 0) > 0;
     const strokeColor = isRisky ? '#ef4444' : '#22c55e';
 
     ctx.strokeStyle = strokeColor;
@@ -55,25 +58,50 @@ function drawHudOverlay(canvas, video, metrics) {
     ctx.font = '600 13px Inter, sans-serif';
     const textWidth = ctx.measureText(label).width;
     const pillY = Math.max(4, y - 26);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillStyle = isRisky ? 'rgba(185, 28, 28, 0.9)' : 'rgba(15, 23, 42, 0.82)';
     ctx.fillRect(x, pillY, textWidth + 14, 22);
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(label, x + 7, pillY + 15);
   }
 }
 
-export function useFaceMonitor() {
+export function useFaceMonitor({
+  persistedReport = null,
+  onPersistReport = null,
+  onClearReport = null,
+  onSuspicionAlert = null,
+  onActiveChange = null,
+} = {}) {
   const videoRef = useRef(null);
   const overlayCanvasRef = useRef(null);
   const streamRef = useRef(null);
   const objectUrlRef = useRef(null);
   const timerRef = useRef(null);
   const analyzerRef = useRef(null);
+  const alertedTagsRef = useRef(new Set());
+  const sourceModeRef = useRef('');
+  const metricsRef = useRef(persistedReport || INITIAL_FACE_METRICS);
 
   const [isActive, setIsActive] = useState(false);
   const [sourceMode, setSourceMode] = useState(''); // 'webcam' | 'screen' | 'video_file' | ''
   const [error, setError] = useState('');
-  const [metrics, setMetrics] = useState(INITIAL_METRICS);
+  const [metrics, setMetrics] = useState(() => persistedReport || INITIAL_FACE_METRICS);
+
+  useEffect(() => {
+    metricsRef.current = metrics;
+  }, [metrics]);
+
+  // If external call cleared persistedReport while video is inactive, reset display to idle
+  useEffect(() => {
+    if (!isActive && persistedReport === null) {
+      setMetrics(INITIAL_FACE_METRICS);
+      alertedTagsRef.current.clear();
+    }
+  }, [isActive, persistedReport]);
+
+  useEffect(() => {
+    onActiveChange?.(isActive);
+  }, [isActive, onActiveChange]);
 
   const cleanupMedia = useCallback(() => {
     if (timerRef.current) {
@@ -97,39 +125,92 @@ export function useFaceMonitor() {
       const ctx = overlayCanvasRef.current.getContext('2d');
       ctx?.clearRect(0, 0, overlayCanvasRef.current.width, overlayCanvasRef.current.height);
     }
+    sourceModeRef.current = '';
     setIsActive(false);
     setSourceMode('');
   }, []);
 
   const stopFaceMonitor = useCallback(() => {
+    const modeAtStop = sourceModeRef.current;
     cleanupMedia();
     analyzerRef.current?.reset();
-    setMetrics(INITIAL_METRICS);
-  }, [cleanupMedia]);
-
-  const startLoop = useCallback(() => {
-    if (!analyzerRef.current) {
-      analyzerRef.current = new FaceMotionAnalyzer();
-    } else {
-      analyzerRef.current.reset();
+    // Preserve fetched video metrics until the next call or video check starts
+    const prev = metricsRef.current;
+    if (!prev || prev.windowFrames === 0) {
+      return;
     }
-    if (timerRef.current) clearInterval(timerRef.current);
+    const preservedSnapshot = {
+      ...prev,
+      preserved: true,
+      capturedAt: prev.capturedAt || new Date().toISOString(),
+      lastSourceMode: modeAtStop || prev.lastSourceMode || '',
+    };
+    metricsRef.current = preservedSnapshot;
+    setMetrics(preservedSnapshot);
+    onPersistReport?.(preservedSnapshot);
+  }, [cleanupMedia, onPersistReport]);
 
-    let busy = false;
-    timerRef.current = setInterval(async () => {
-      if (busy || !videoRef.current) return;
-      busy = true;
-      try {
-        const res = await analyzerRef.current.analyzeVideoFrame(videoRef.current, performance.now());
-        if (res) {
-          setMetrics(res);
-          drawHudOverlay(overlayCanvasRef.current, videoRef.current, res);
-        }
-      } finally {
-        busy = false;
+  const beginFreshSession = useCallback(
+    (mode) => {
+      alertedTagsRef.current.clear();
+      onClearReport?.();
+      metricsRef.current = INITIAL_FACE_METRICS;
+      setMetrics(INITIAL_FACE_METRICS);
+      sourceModeRef.current = mode;
+      setSourceMode(mode);
+      setIsActive(true);
+    },
+    [onClearReport]
+  );
+
+  const startLoop = useCallback(
+    (mode) => {
+      if (!analyzerRef.current) {
+        analyzerRef.current = new FaceMotionAnalyzer();
+      } else {
+        analyzerRef.current.reset();
       }
-    }, 250);
-  }, []);
+      if (timerRef.current) clearInterval(timerRef.current);
+
+      let busy = false;
+      timerRef.current = setInterval(async () => {
+        if (busy || !videoRef.current) return;
+        busy = true;
+        try {
+          const res = await analyzerRef.current.analyzeVideoFrame(videoRef.current, performance.now());
+          if (res) {
+            const snapshot = {
+              ...res,
+              preserved: false,
+              capturedAt: new Date().toISOString(),
+              lastSourceMode: mode,
+            };
+            metricsRef.current = snapshot;
+            setMetrics(snapshot);
+            if (res.windowFrames > 0) {
+              onPersistReport?.(snapshot);
+            }
+            drawHudOverlay(overlayCanvasRef.current, videoRef.current, snapshot);
+
+            const hasSuspicion =
+              res.faceDetected && (res.reasonTags.length > 0 || res.faceRiskScore >= 25);
+            if (hasSuspicion) {
+              const keysToCheck =
+                res.reasonTags.length > 0 ? res.reasonTags : ['FACE_SUSPICION'];
+              const hasNewTag = keysToCheck.some((tag) => !alertedTagsRef.current.has(tag));
+              if (hasNewTag) {
+                keysToCheck.forEach((tag) => alertedTagsRef.current.add(tag));
+                onSuspicionAlert?.(snapshot);
+              }
+            }
+          }
+        } finally {
+          busy = false;
+        }
+      }, 250);
+    },
+    [onPersistReport, onSuspicionAlert]
+  );
 
   const startWebcam = useCallback(async () => {
     setError('');
@@ -148,9 +229,8 @@ export function useFaceMonitor() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      setSourceMode('webcam');
-      setIsActive(true);
-      startLoop();
+      beginFreshSession('webcam');
+      startLoop('webcam');
       return true;
     } catch (err) {
       setError(
@@ -161,7 +241,7 @@ export function useFaceMonitor() {
       cleanupMedia();
       return false;
     }
-  }, [cleanupMedia, startLoop]);
+  }, [beginFreshSession, cleanupMedia, startLoop]);
 
   const startScreenShare = useCallback(async () => {
     setError('');
@@ -186,9 +266,8 @@ export function useFaceMonitor() {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      setSourceMode('screen');
-      setIsActive(true);
-      startLoop();
+      beginFreshSession('screen');
+      startLoop('screen');
       return true;
     } catch (err) {
       if (err?.name !== 'AbortError') {
@@ -197,7 +276,7 @@ export function useFaceMonitor() {
       cleanupMedia();
       return false;
     }
-  }, [cleanupMedia, startLoop, stopFaceMonitor]);
+  }, [beginFreshSession, cleanupMedia, startLoop, stopFaceMonitor]);
 
   const startVideoFile = useCallback(
     async (file) => {
@@ -212,9 +291,8 @@ export function useFaceMonitor() {
           videoRef.current.loop = true;
           await videoRef.current.play();
         }
-        setSourceMode('video_file');
-        setIsActive(true);
-        startLoop();
+        beginFreshSession('video_file');
+        startLoop('video_file');
         return true;
       } catch (err) {
         setError(err?.message || 'Could not play the selected video file.');
@@ -222,7 +300,7 @@ export function useFaceMonitor() {
         return false;
       }
     },
-    [cleanupMedia, startLoop]
+    [beginFreshSession, cleanupMedia, startLoop]
   );
 
   useEffect(() => {

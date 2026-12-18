@@ -207,11 +207,17 @@ export default function ThreatWarningOverlay() {
             className="threat-main-heading"
           >
             {isHigh
-              ? 'DANGER — POSSIBLE DIGITAL ARREST / FINANCIAL SCAM'
+              ? activeWarning.isVisualAlert && activeWarning.title
+                ? activeWarning.title
+                : 'DANGER — POSSIBLE DIGITAL ARREST / FINANCIAL SCAM'
+              : activeWarning.isVisualAlert && activeWarning.title
+              ? activeWarning.title
               : 'WARNING — SUSPICIOUS CONVERSATION DETECTED'}
           </h1>
           <p id="threat-warning-desc" className="threat-lead">
-            {isHigh
+            {activeWarning.isVisualAlert
+              ? `Suspicious video face movement or expression cues were observed (${activeWarning.movementLevel || 'anomalous'} movement, ${activeWarning.expressionState || 'flagged'} expression). Verify caller identity independently.`
+              : isHigh
               ? 'Strong patterns of impersonation, coercion, or financial pressure were detected. Stay calm, stop any transfer, and verify independently.'
               : 'This conversation shows suspicious indicators that may signal a scam or pressure tactic. Do not share sensitive details before verifying.'}
           </p>
@@ -250,8 +256,20 @@ export default function ThreatWarningOverlay() {
           <section className="threat-section-card" aria-label="Detected Threats and Evidence">
             <h2 className="threat-section-title">Why This Was Flagged</h2>
             <p className="threat-explanation-text">
-              {activeWarning.explanation || activeWarning.summary || 'Coercive or impersonation phrases detected in the conversation.'}
+              {activeWarning.explanation ||
+                activeWarning.summary ||
+                (activeWarning.isVisualAlert
+                  ? 'Unusual live video face movement or expression indicators detected.'
+                  : 'Coercive or impersonation phrases detected in the conversation.')}
             </p>
+
+            {Array.isArray(activeWarning.reasons) && activeWarning.reasons.length > 0 && (
+              <ul className="threat-safety-steps" style={{ marginTop: '0.65rem' }}>
+                {activeWarning.reasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            )}
 
             {(activeWarning.detectedLabels?.length > 0 || categories.length > 0) && (
               <div style={{ marginTop: '0.8rem' }}>

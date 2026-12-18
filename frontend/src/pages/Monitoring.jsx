@@ -54,6 +54,13 @@ export default function Monitoring() {
     analyzeText,
     analyzeAudio,
     latestAnalysis,
+    lastFaceReport,
+    updateLastFaceReport,
+    clearLastFaceReport,
+    setIsFaceStreamActive,
+    triggerFaceSuspicionAlert,
+    triggerEmergencyAlert,
+    contacts,
     setFaceMonitorContext,
   } = useShield();
 
@@ -61,6 +68,8 @@ export default function Monitoring() {
   const [selectedAudioFile, setSelectedAudioFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [audioBusy, setAudioBusy] = useState(false);
+  const [emergencyBusy, setEmergencyBusy] = useState(false);
+  const [emergencyNotice, setEmergencyNotice] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
   const [fuseFaceSignals, setFuseFaceSignals] = useState(true);
@@ -78,10 +87,20 @@ export default function Monitoring() {
     startScreenShare,
     startVideoFile,
     stopFaceMonitor,
-  } = useFaceMonitor();
+  } = useFaceMonitor({
+    persistedReport: lastFaceReport,
+    onPersistReport: updateLastFaceReport,
+    onClearReport: clearLastFaceReport,
+    onSuspicionAlert: triggerFaceSuspicionAlert,
+    onActiveChange: setIsFaceStreamActive,
+  });
+
+  const hasSavedFaceData = !isFaceActive && faceMetrics.windowFrames > 0;
+  const hasFaceSuspicion =
+    faceMetrics.reasonTags.length > 0 || faceMetrics.faceRiskScore >= 25;
 
   useEffect(() => {
-    if (isFaceActive && fuseFaceSignals && faceMetrics.faceDetected) {
+    if ((isFaceActive || hasSavedFaceData) && fuseFaceSignals && faceMetrics.faceDetected) {
       setFaceMonitorContext({
         faceRiskScore: faceMetrics.faceRiskScore,
         faceReasons: faceMetrics.humanReasons,
@@ -93,6 +112,7 @@ export default function Monitoring() {
     }
   }, [
     isFaceActive,
+    hasSavedFaceData,
     fuseFaceSignals,
     faceMetrics.faceDetected,
     faceMetrics.faceRiskScore,
@@ -105,7 +125,33 @@ export default function Monitoring() {
   const handleVideoFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setEmergencyNotice('');
     await startVideoFile(file);
+  };
+
+  const handleSendFaceEmergencyAlert = async () => {
+    if (contacts.length === 0) {
+      navigate('/contacts');
+      return;
+    }
+    setEmergencyBusy(true);
+    setEmergencyNotice('');
+    try {
+      const tagsText = faceMetrics.reasonTags.join(', ') || 'Visual anomaly';
+      const customMessage = `EMERGENCY: Suspicious caller face/expression detected (${tagsText}, Risk ${faceMetrics.faceRiskScore}/100, Expression: ${faceMetrics.expressionState}, Movement: ${faceMetrics.movementLevel}). Please check on me immediately.`;
+      await triggerEmergencyAlert({
+        userConfirmed: true,
+        customMessage,
+        includeSummary: true,
+      });
+      setEmergencyNotice(
+        `Emergency alert sent to ${contacts.length} trusted contact${contacts.length > 1 ? 's' : ''}.`
+      );
+    } catch (err) {
+      setEmergencyNotice(err?.message || 'Could not send emergency alert. Open Trusted Contacts to notify manually.');
+    } finally {
+      setEmergencyBusy(false);
+    }
   };
 
   const handleRecordedAudioReady = async (file, spokenText) => {
@@ -480,7 +526,7 @@ export default function Monitoring() {
             <ScanFace size={20} style={{ color: 'var(--royal)' }} />
             <h3 style={{ margin: 0 }}>Face Movement &amp; Expression Check</h3>
           </div>
-          <span className={`pill ${isFaceActive ? 'pill-active' : 'pill-idle'}`}>
+          <span className={`pill ${isFaceActive ? 'pill-active' : hasSavedFaceData ? 'pill-saved' : 'pill-idle'}`}>
             {isFaceActive ? (
               <>
                 <Video size={14} className="pulse-icon" />
@@ -489,6 +535,11 @@ export default function Monitoring() {
                   : faceSourceMode === 'video_file'
                   ? 'Video File Active'
                   : 'Camera Active'}
+              </>
+            ) : hasSavedFaceData ? (
+              <>
+                <CheckCircle2 size={14} />
+                Saved Until Next Call
               </>
             ) : (
               <>
@@ -555,7 +606,17 @@ export default function Monitoring() {
             {!isFaceActive && (
               <div className="face-video-placeholder">
                 <ScanFace size={34} style={{ opacity: 0.6 }} />
-                <span>Start Webcam, Share Call Screen, or upload a video clip to inspect face movements &amp; expressions.</span>
+                {hasSavedFaceData ? (
+                  <span>
+                    Video stopped. Fetched face movement &amp; expression data is preserved until the
+                    next call or video check starts.
+                  </span>
+                ) : (
+                  <span>
+                    Start Webcam, Share Call Screen, or upload a video clip to inspect face
+                    movements &amp; expressions.
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -614,12 +675,52 @@ export default function Monitoring() {
               </div>
             </div>
 
-            {faceMetrics.reasonTags.length > 0 ? (
-              <div className="alert-inline alert-error" style={{ marginTop: '0.75rem', flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
-                <strong>Visual Anomalies ({faceMetrics.reasonTags.join(', ')})</strong>
+            {hasFaceSuspicion ? (
+              <div className="face-emergency-banner" style={{ marginTop: '0.75rem' }}>
+                <div className="face-emergency-header">
+                  <ShieldAlert size={18} />
+                  <strong>
+                    Emergency Alert: Suspicious Face Pattern ({faceMetrics.reasonTags.join(', ') || 'HIGH RISK'})
+                  </strong>
+                </div>
                 {faceMetrics.humanReasons.map((msg) => (
-                  <span key={msg} style={{ fontSize: '0.84rem' }}>{msg}</span>
+                  <div key={msg} style={{ fontSize: '0.84rem' }}>{msg}</div>
                 ))}
+                <div className="row-actions" style={{ marginTop: '0.45rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={emergencyBusy}
+                    onClick={handleSendFaceEmergencyAlert}
+                  >
+                    <ShieldAlert size={15} />
+                    {emergencyBusy
+                      ? 'Sending Emergency Alert...'
+                      : contacts.length > 0
+                      ? 'Send Emergency Alert Now'
+                      : 'Add & Alert Trusted Contacts'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => triggerFaceSuspicionAlert(faceMetrics)}
+                  >
+                    Open Alert Popup
+                  </button>
+                  <a
+                    href="https://cybercrime.gov.in/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-outline btn-sm"
+                  >
+                    Report 1930 / Cybercrime
+                  </a>
+                </div>
+                {emergencyNotice && (
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600, marginTop: '0.35rem' }}>
+                    {emergencyNotice}
+                  </div>
+                )}
               </div>
             ) : (
               <div className="muted" style={{ fontSize: '0.82rem', marginTop: '0.75rem' }}>
@@ -627,6 +728,8 @@ export default function Monitoring() {
                   ? faceMetrics.faceDetected
                     ? `Tracking via ${faceMetrics.detectorMode} (${faceMetrics.windowFrames} frames in rolling 12s window).`
                     : 'No face currently detected in frame.'
+                  : hasSavedFaceData
+                  ? `Preserved last video snapshot (${faceMetrics.windowFrames} frames${faceMetrics.capturedAt ? `, captured at ${new Date(faceMetrics.capturedAt).toLocaleTimeString()}` : ''}) until the next call.`
                   : 'All video frames stay strictly in browser memory and are never uploaded.'}
               </div>
             )}

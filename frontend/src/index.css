@@ -2380,6 +2380,29 @@ code {
   background: var(--green);
 }
 
+.pill-saved {
+  background: var(--royal-soft);
+  color: var(--royal);
+  border: 1px solid #bfdbfe;
+}
+
+.face-emergency-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: var(--red-soft);
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.face-emergency-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 @media (max-width: 900px) {
   .face-monitor-grid {
     grid-template-columns: 1fr;
