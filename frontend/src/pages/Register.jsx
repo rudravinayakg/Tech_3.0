@@ -28,6 +28,10 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (IS_DEMO_DEPLOYMENT) {
+      setError('Account creation is unavailable in this preview. Use Demo Login to continue.');
+      return;
+    }
     const validationErr = validate();
     if (validationErr) {
       setError(validationErr);
@@ -89,15 +93,17 @@ export default function Register() {
           <h2 style={{ margin: '0 0 0.35rem' }}>Create Citizen Account</h2>
           <p className="muted" style={{ marginTop: 0, marginBottom: '1.25rem' }}>
             {IS_DEMO_DEPLOYMENT
-              ? 'This hosted preview uses a demo session. No account or password is required.'
+              ? 'Create a citizen account to configure your protection profile.'
               : 'Set up your Digital Arrest &amp; Coercion Shield profile.'}
           </p>
 
-          {IS_DEMO_DEPLOYMENT ? (
+          {IS_DEMO_DEPLOYMENT && (
             <div className="alert-inline alert-info">
-              Account creation is unavailable in this GitHub Pages preview.
+              Account creation is unavailable here. Details entered below are not sent or saved;
+              use Demo Login to explore the preview.
             </div>
-          ) : (
+          )}
+
           <form onSubmit={handleSubmit} noValidate>
             <div className="field-group">
               <label htmlFor="reg-name">Full Name</label>
@@ -172,18 +178,19 @@ export default function Register() {
 
             {error && <div className="alert-inline alert-error">{error}</div>}
 
-            <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+            <button
+              type="submit"
+              className="btn btn-primary btn-full"
+              disabled={loading || IS_DEMO_DEPLOYMENT}
+            >
               {loading ? 'Creating Account...' : 'Create Account'}
               <ArrowRight size={17} />
             </button>
           </form>
-          )}
 
-          {!IS_DEMO_DEPLOYMENT && (
-            <div className="auth-divider">
-              <span>or</span>
-            </div>
-          )}
+          <div className="auth-divider">
+            <span>or</span>
+          </div>
 
           <button type="button" className="btn btn-outline btn-full" onClick={handleDemoLogin}>
             <Sparkles size={17} />
