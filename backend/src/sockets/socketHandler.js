@@ -1,15 +1,40 @@
+import jwt from 'jsonwebtoken';
 import { analyzeTextWithAI } from '../services/aiService.js';
 import { dataStore } from '../services/dataStore.js';
+import { getJwtSecret } from '../middleware/authMiddleware.js';
 import { persistAndEmitAnalysis } from '../controllers/analysisController.js';
-import { evaluateRiskAndCreateAlert, getRiskTier } from '../controllers/alertController.js';
+import { getRiskTier } from '../controllers/alertController.js';
 
 let ioInstance = null;
+
+function resolveSocketUserId(socket) {
+  const rawToken = String(socket.handshake?.auth?.token || '').trim();
+  if (rawToken) {
+    try {
+      const decoded = jwt.verify(rawToken, getJwtSecret());
+      return { userId: String(decoded.id || ''), error: null };
+    } catch {
+      return { userId: null, error: 'Invalid or expired socket authentication token.' };
+    }
+  }
+
+  const unverifiedUserId = socket.handshake?.auth?.userId || socket.handshake?.query?.userId;
+  if (process.env.NODE_ENV === 'production') {
+    return { userId: null, error: 'Socket authentication token required in production.' };
+  }
+  return { userId: unverifiedUserId ? String(unverifiedUserId) : null, error: null };
+}
 
 export function registerSocketHandlers(io) {
   ioInstance = io;
 
   io.on('connection', (socket) => {
-    const userId = socket.handshake.auth?.userId || socket.handshake.query?.userId;
+    const { userId, error } = resolveSocketUserId(socket);
+    if (error) {
+      socket.emit('error:occurred', { code: 'UNAUTHORIZED', message: error });
+      socket.disconnect(true);
+      return;
+    }
     if (userId) {
       socket.join(`user:${userId}`);
     }

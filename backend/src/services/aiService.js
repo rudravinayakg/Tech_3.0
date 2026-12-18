@@ -1,11 +1,15 @@
 import fs from 'fs';
 
-const getAiUrl = () => process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
+const getAiUrl = () =>
+  String(process.env.AI_SERVICE_URL || process.env.AI_ENGINE_URL || 'http://127.0.0.1:8000').replace(
+    /\/+$/,
+    ''
+  );
 
 export async function checkAiHealth() {
   try {
     const response = await fetch(`${getAiUrl()}/ai/health`, {
-      signal: AbortSignal.timeout(1500)
+      signal: AbortSignal.timeout(3000)
     });
     if (!response.ok) {
       return { reachable: false, whisperAvailable: false };
@@ -201,7 +205,10 @@ export async function analyzeTextWithAI(text, source = 'text_input') {
     }
     return parsed;
   } catch (err) {
-    if (process.env.USE_MOCK_AI_FALLBACK === 'false' || (err.status && err.status < 500)) {
+    const mockDisabled =
+      process.env.USE_MOCK_AI_FALLBACK === 'false' ||
+      (process.env.NODE_ENV === 'production' && process.env.USE_MOCK_AI_FALLBACK !== 'true');
+    if (mockDisabled || (err.status && err.status < 500)) {
       if (!err.status) {
         const unavailableErr = new Error(
           'AI detection service is currently unavailable. Ensure the Python AI engine is running on port 8000 and retry.'

@@ -11,7 +11,8 @@ import { io } from 'socket.io-client';
  * - 'spam-alert'
  * - 'caller-risk-update'
  */
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || undefined;
+const rawSocketUrl = import.meta.env.VITE_SOCKET_URL || '';
+const SOCKET_URL = rawSocketUrl ? rawSocketUrl.replace(/\/+$/, '') : undefined;
 
 let socket = null;
 
@@ -19,11 +20,13 @@ export function connectSocket(userId) {
   if (socket) {
     socket.disconnect();
   }
+  const token = localStorage.getItem('dacs_token') || '';
   socket = io(SOCKET_URL, {
-    auth: { userId },
-    transports: ['websocket', 'polling'],
+    auth: { userId, token },
+    transports: ['polling', 'websocket'],
     autoConnect: true,
-    reconnectionAttempts: 3,
+    reconnectionAttempts: 5,
+    reconnectionDelay: 1500,
   });
   return socket;
 }

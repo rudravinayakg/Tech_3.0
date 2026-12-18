@@ -50,4 +50,8 @@ const incidentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+incidentSchema.index({ userId: 1, createdAt: -1 });
+incidentSchema.index({ userId: 1, sessionId: 1, createdAt: -1 });
+incidentSchema.index({ userId: 1, contentHash: 1, createdAt: -1 });
+
 export const Incident = mongoose.models.Incident || mongoose.model('Incident', incidentSchema);

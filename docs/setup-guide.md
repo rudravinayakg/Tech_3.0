@@ -97,3 +97,10 @@ npm run preview
    - `AI_SERVICE_URL=<internal-ai-service-url>`
    - `FRONTEND_ORIGIN=https://your-domain.com`
 4. **Audio Upload Limits**: `multer` rejects non-audio MIME types/extensions (`HTTP 400`) and enforces a `15 MB` upload cap (`HTTP 413`). Ensure your reverse proxy (e.g., Nginx `client_max_body_size 16m;`) matches.
+
+### Cloud Hosting Option (Vercel + Render + MongoDB Atlas)
+
+1. **MongoDB Atlas (Free M0)**: Create an `M0` cluster, add a DB user with readWrite access to `coercion_shield`, configure network access cleanly, and copy the `mongodb+srv://...` connection string (`MONGODB_URI`).
+2. **Python AI Engine (`ai-engine/` on Render / Railway / Hugging Face Spaces)**: Deploy via `render.yaml` (`coercion-shield-ai`) or `ai-engine/Dockerfile`. Use `WHISPER_MODEL=tiny` on 512 MB free plans (or `base` on >= 2 GB RAM / HF Spaces free tier). Health URL: `/ai/health`.
+3. **Node.js Backend (`backend/` on Render / Railway)**: Deploy via `render.yaml` (`coercion-shield-backend`) or `backend/Dockerfile` with `NODE_ENV=production`, `ALLOW_IN_MEMORY_DB=false`, `USE_MOCK_AI_FALLBACK=false`, a strong `JWT_SECRET`, `MONGODB_URI`, `AI_SERVICE_URL`, and `FRONTEND_ORIGIN`.
+4. **React PWA Frontend (`frontend/` on Vercel / Netlify)**: Deploy `frontend/` (`npm run build` -> `dist/`). SPA fallback routes are preconfigured in `frontend/vercel.json` and `frontend/public/_redirects`. Set `VITE_API_BASE_URL=https://<backend-host>/api` and `VITE_SOCKET_URL=https://<backend-host>`.

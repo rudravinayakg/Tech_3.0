@@ -20,5 +20,7 @@ const trustedContactSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+trustedContactSchema.index({ userId: 1, createdAt: -1 });
+
 export const TrustedContact =
   mongoose.models.TrustedContact || mongoose.model('TrustedContact', trustedContactSchema);

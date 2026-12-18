@@ -6,9 +6,15 @@ export function isUsingMemoryDb() {
   return usingMemoryDb;
 }
 
+function redactMongoUri(uri) {
+  return String(uri || '').replace(/\/\/([^:@/]+):([^@/]+)@/, '//***:***@');
+}
+
 export async function connectDatabase() {
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/coercion_shield';
-  const allowFallback = process.env.ALLOW_IN_MEMORY_DB !== 'false';
+  const allowFallback =
+    process.env.ALLOW_IN_MEMORY_DB === 'true' ||
+    (process.env.NODE_ENV !== 'production' && process.env.ALLOW_IN_MEMORY_DB !== 'false');
 
   if (process.env.FORCE_MEMORY_DB === 'true') {
     usingMemoryDb = true;
@@ -17,9 +23,9 @@ export async function connectDatabase() {
   }
 
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
     usingMemoryDb = false;
-    console.log(`[DB] Connected to MongoDB: ${uri}`);
+    console.log(`[DB] Connected to MongoDB: ${redactMongoUri(uri)}`);
     return { mode: 'mongodb' };
   } catch (err) {
     if (!allowFallback) {

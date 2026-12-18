@@ -498,4 +498,49 @@ describe('Coercion Shield Backend REST API', () => {
     assert.equal(detailJson.incident.riskLevel, 'High');
     assert.ok(detailJson.incident.riskScore >= 70);
   });
+
+  it('Root health responds ok, contacts strip verificationOtp, and production socket requires valid JWT', async () => {
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    assert.equal((await rootRes.json()).status, 'ok');
+
+    const contactsRes = await fetch(`${baseUrl}/api/contacts`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(contactsRes.status, 200);
+    const { contacts } = await contactsRes.json();
+    assert.ok(contacts.length >= 1);
+    assert.equal(contacts[0].verificationOtp, undefined);
+    assert.equal(contacts[0].verificationToken, undefined);
+
+    const { registerSocketHandlers } = await import('../src/sockets/socketHandler.js');
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'super-strong-production-test-secret-key';
+    try {
+      const sockEmitted = [];
+      let disconnected = false;
+      const mockIo = {
+        on: (evt, cb) => {
+          if (evt === 'connection') {
+            cb({
+              handshake: { auth: { userId: 'spoofed_user' }, query: {} },
+              join: () => {},
+              leave: () => {},
+              on: () => {},
+              emit: (event, payload) => sockEmitted.push({ event, payload }),
+              disconnect: () => {
+                disconnected = true;
+              }
+            });
+          }
+        }
+      };
+      registerSocketHandlers(mockIo);
+      assert.equal(disconnected, true);
+      assert.equal(sockEmitted[0]?.payload?.code, 'UNAUTHORIZED');
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
 });

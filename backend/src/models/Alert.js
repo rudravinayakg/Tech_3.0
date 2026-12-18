@@ -24,4 +24,7 @@ const alertSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+alertSchema.index({ userId: 1, createdAt: -1 });
+alertSchema.index({ userId: 1, incidentId: 1 });
+
 export const Alert = mongoose.models.Alert || mongoose.model('Alert', alertSchema);
