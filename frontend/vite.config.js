@@ -14,6 +14,7 @@ const proxyConfig = {
 };
 
 export default defineConfig({
+  base: '/Tech_3.0/',
   plugins: [react()],
   server: {
     host: true,

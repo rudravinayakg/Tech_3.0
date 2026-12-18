@@ -1,5 +1,10 @@
-const CACHE_NAME = 'coercion-shield-v2';
-const STATIC_ASSETS = ['/', '/index.html', '/manifest.json'];
+const CACHE_NAME = 'coercion-shield-v3';
+const BASE_PATH = new URL('./', self.location).pathname;
+const STATIC_ASSETS = [
+  BASE_PATH,
+  `${BASE_PATH}index.html`,
+  `${BASE_PATH}manifest.json`
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -23,15 +28,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (
     url.origin !== self.location.origin ||
-    url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/socket.io/')
+    url.pathname.includes('/api/') ||
+    url.pathname.includes('/socket.io/')
   ) {
     return;
   }
 
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match('/index.html'))
+      fetch(event.request).catch(() => caches.match(`${BASE_PATH}index.html`))
     );
     return;
   }
@@ -48,7 +53,7 @@ self.addEventListener('notificationclick', (event) => {
       if (clients.length > 0) {
         return clients[0].focus();
       }
-      return self.clients.openWindow('/');
+      return self.clients.openWindow(BASE_PATH);
     })
   );
 });
