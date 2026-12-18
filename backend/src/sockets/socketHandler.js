@@ -1,5 +1,6 @@
 import { analyzeTextWithAI } from '../services/aiService.js';
 import { dataStore } from '../services/dataStore.js';
+import { persistAndEmitAnalysis } from '../controllers/analysisController.js';
 import { evaluateRiskAndCreateAlert, getRiskTier } from '../controllers/alertController.js';
 
 let ioInstance = null;
@@ -46,76 +47,62 @@ export function registerSocketHandlers(io) {
         if (!text || !String(text).trim()) {
           return;
         }
+        if (userId) {
+          const userRecord = await dataStore.findUserById(userId);
+          if (userRecord && !userRecord.protectionEnabled) {
+            socket.emit('protection:paused', {
+              message: 'Protection is OFF. Automatic live monitoring and incident capture are paused.'
+            });
+            return;
+          }
+          const analysis = await analyzeTextWithAI(String(text).trim(), source);
+          await persistAndEmitAnalysis({
+            userId,
+            sessionId,
+            source,
+            analysis
+          });
+          return;
+        }
+
         const analysis = await analyzeTextWithAI(String(text).trim(), source);
         const threatLabels = (analysis.detectedCategories || []).map((c) => c.label);
         const severityTier = getRiskTier(analysis.riskScore);
+        const confidences = (analysis.detectedCategories || [])
+          .map((c) => Number(c?.confidence || 0))
+          .filter((n) => Number.isFinite(n) && n > 0);
+        const confidenceScore = confidences.length ? Number(Math.max(...confidences).toFixed(2)) : null;
+        const evidence = Array.from(
+          new Set(
+            (analysis.detectedCategories || []).flatMap((c) => c?.matchedPhrases || []).filter(Boolean)
+          )
+        );
         const timestamp = new Date().toISOString();
-
-        let incidentId = null;
-        let previousMaxRiskScore = 0;
-
-        if (userId) {
-          if (sessionId) {
-            const existingSession = await dataStore.getSession({ sessionId, userId });
-            previousMaxRiskScore = existingSession?.maxRiskScore || 0;
-          }
-
-          const incident = await dataStore.createIncident({
-            userId,
-            sessionId: sessionId || undefined,
-            source,
-            transcript: analysis.transcript,
-            riskScore: analysis.riskScore,
-            riskLevel: analysis.riskLevel,
-            detectedCategories: analysis.detectedCategories || [],
-            recommendedActions: analysis.recommendedActions || []
-          });
-          incidentId = String(incident.id || incident._id);
-
-          if (sessionId) {
-            await dataStore.appendSessionChunk({
-              sessionId,
-              userId,
-              text: analysis.transcript,
-              riskScore: analysis.riskScore,
-              riskLevel: analysis.riskLevel,
-              source,
-              event: 'analysis:update',
-              summary: analysis.summary || ''
-            });
-          }
-
-          await evaluateRiskAndCreateAlert({
-            userId,
-            incident,
-            sessionId,
-            analysis,
-            previousMaxRiskScore
-          });
-        }
-
         const updatePayload = {
           sessionId: sessionId || null,
-          incidentId,
+          incidentId: null,
           riskScore: analysis.riskScore,
           riskLevel: analysis.riskLevel,
+          confidenceScore,
+          evidence,
+          explanation: analysis.explanation || analysis.summary || '',
+          summary: analysis.summary || '',
+          recommendedActions: analysis.recommendedActions || [],
           severityTier,
           threatLabels,
           detectedCategories: analysis.detectedCategories || [],
           transcript: analysis.transcript,
-          analysis,
+          source,
           timestamp
         };
-
-        const target = userId ? io.to(`user:${userId}`) : socket;
-        target.emit('transcript:update', {
+        socket.emit('transcript:update', {
           sessionId: sessionId || null,
           text: analysis.transcript,
           source,
           timestamp
         });
-        target.emit('risk:update', updatePayload);
-        target.emit('analysis:update', updatePayload);
+        socket.emit('risk:update', updatePayload);
+        socket.emit('analysis:update', updatePayload);
       } catch (err) {
         socket.emit('error:occurred', { code: 'SOCKET_ANALYSIS_ERROR', message: err.message });
       }

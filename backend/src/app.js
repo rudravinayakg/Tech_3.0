@@ -9,8 +9,11 @@ import alertRoutes from './routes/alertRoutes.js';
 import contactRoutes from './routes/contactRoutes.js';
 import emergencyRoutes from './routes/emergencyRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
+import { getMe, updatePreferences } from './controllers/authController.js';
+import { requireAuth } from './middleware/authMiddleware.js';
 import { errorHandler } from './middleware/errorMiddleware.js';
 import { isUsingMemoryDb } from './config/db.js';
+import { checkAiHealth } from './services/aiService.js';
 
 export function createApp() {
   const app = express();
@@ -41,13 +44,16 @@ export function createApp() {
   );
   app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
     const dbConnected = isUsingMemoryDb() || mongoose.connection.readyState === 1;
+    const ai = await checkAiHealth();
     res.json({
       status: 'ok',
       service: 'coercion-shield-backend',
       dbMode: isUsingMemoryDb() ? 'memory-fallback' : 'mongodb',
-      dbConnected
+      dbConnected,
+      aiServiceReachable: ai.reachable,
+      whisperAvailable: ai.whisperAvailable
     });
   });
 
@@ -62,6 +68,8 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.get('/api/protection/status', requireAuth, getMe);
+  app.post('/api/protection/toggle', requireAuth, updatePreferences);
   app.use('/api/sessions', sessionRoutes);
   app.use('/api/analysis', analysisRoutes);
   app.use('/api/alerts', alertRoutes);

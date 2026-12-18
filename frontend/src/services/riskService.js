@@ -43,7 +43,15 @@ export const DEMO_SAMPLE_CASES = [
  * Normalize any AI/backend response into a consistent frontend model.
  */
 export function normalizeRiskResult(raw, fallbackTranscript = '') {
-  const score = Math.max(0, Math.min(100, Number(raw?.riskScore ?? raw?.risk_score ?? 0)));
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid AI analysis response received.');
+  }
+
+  const rawScoreCandidate = raw?.riskScore ?? raw?.risk_score;
+  if (rawScoreCandidate !== undefined && rawScoreCandidate !== null && !Number.isFinite(Number(rawScoreCandidate))) {
+    throw new Error('Invalid risk score received from AI analysis service.');
+  }
+  const score = Math.max(0, Math.min(100, Number(rawScoreCandidate ?? 0)));
   const rawLevel = String(raw?.riskLevel || raw?.risk_level || '').toUpperCase();
   const riskLevel =
     rawLevel === 'HIGH' || rawLevel === 'MEDIUM' || rawLevel === 'LOW'
@@ -57,6 +65,16 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
   const detectedCategories = Array.isArray(raw?.detectedCategories) ? raw.detectedCategories : [];
   const detectedThreats = Array.isArray(raw?.detected_threats) ? raw.detected_threats : [];
 
+  const confCandidates = [
+    raw?.confidenceScore,
+    raw?.confidence,
+    ...detectedCategories.map((cat) => cat?.confidence),
+    ...detectedThreats.map((threat) => threat?.confidence),
+  ]
+    .map((val) => (val === null || val === undefined ? NaN : Number(val)))
+    .filter((num) => Number.isFinite(num) && num >= 0 && num <= 1);
+  const confidenceScore = confCandidates.length ? Number(Math.max(...confCandidates).toFixed(2)) : null;
+
   const phraseSet = new Set();
   const addPhrase = (val) => {
     const clean = String(val || '').trim();
@@ -68,6 +86,9 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
   }
   if (Array.isArray(raw?.detectedLabels)) {
     raw.detectedLabels.forEach(addPhrase);
+  }
+  if (Array.isArray(raw?.evidence)) {
+    raw.evidence.forEach(addPhrase);
   }
   detectedCategories.forEach((cat) => {
     if (Array.isArray(cat?.matchedPhrases)) {
@@ -86,9 +107,12 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
       : defaultRecommendations(riskLevel);
 
   return {
+    incidentId: raw?.incidentId || null,
+    sessionId: raw?.sessionId || null,
     transcript: raw?.transcript || fallbackTranscript,
     riskScore: score,
     riskLevel,
+    confidenceScore,
     overallAssessment: raw?.overallAssessment || raw?.overall_assessment || '',
     conversationContext: raw?.conversation_context || raw?.conversationContext || null,
     contextSignals: Array.isArray(raw?.contextSignals) ? raw.contextSignals : [],
@@ -109,6 +133,80 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
     audioTranscription: raw?.audioTranscription || null,
     isDemo: Boolean(raw?.isDemo),
     analyzedAt: raw?.analyzedAt || new Date().toISOString(),
+  };
+}
+
+export function buildThreatWarningPayload({
+  analysis,
+  alert = null,
+  incidentId = null,
+  sessionId = null,
+  source = 'text_input',
+  timestamp = null,
+  escalated = false,
+} = {}) {
+  const sourcePayload = { ...(analysis || {}), ...(alert || {}) };
+  const rawScore = sourcePayload.riskScore ?? sourcePayload.risk_score;
+  if (!Number.isFinite(Number(rawScore))) {
+    return null;
+  }
+
+  const normalized = normalizeRiskResult(
+    {
+      ...analysis,
+      ...alert,
+      detectedCategories:
+        (alert?.detectedCategories?.length ? alert.detectedCategories : analysis?.detectedCategories) || [],
+      detected_threats: analysis?.detected_threats || [],
+      evidence: (alert?.evidence?.length ? alert.evidence : analysis?.evidence) || [],
+      recommendedActions:
+        (alert?.recommendedActions?.length ? alert.recommendedActions : analysis?.recommendations) ||
+        analysis?.recommendedActions,
+      transcript: analysis?.transcript || alert?.transcript || alert?.transcriptExcerpt || '',
+    },
+    analysis?.transcript || alert?.transcript || alert?.transcriptExcerpt || ''
+  );
+
+  if (normalized.riskLevel !== 'HIGH' && normalized.riskLevel !== 'MEDIUM') {
+    return null;
+  }
+
+  const isHigh = normalized.riskLevel === 'HIGH';
+  const labelsFromCats = normalized.detectedCategories
+    .map((c) => c?.label || c?.category)
+    .filter(Boolean);
+  const detectedLabels = Array.from(
+    new Set([...(Array.isArray(alert?.detectedLabels) ? alert.detectedLabels : []), ...labelsFromCats])
+  );
+
+  const evidence = Array.from(
+    new Set([
+      ...(Array.isArray(alert?.evidence) ? alert.evidence : []),
+      ...(normalized.suspiciousPhrases || []),
+    ])
+  ).filter(Boolean);
+
+  return {
+    id: String(alert?.alertId || alert?.id || alert?._id || `warn-${Date.now()}`),
+    alertId: alert?.alertId || alert?.id || alert?._id || null,
+    incidentId: incidentId || alert?.incidentId || normalized.incidentId || null,
+    sessionId: sessionId || alert?.sessionId || normalized.sessionId || null,
+    title: isHigh
+      ? 'DANGER — POSSIBLE DIGITAL ARREST / FINANCIAL SCAM'
+      : 'WARNING — SUSPICIOUS CONVERSATION DETECTED',
+    riskScore: normalized.riskScore,
+    riskLevel: normalized.riskLevel,
+    confidenceScore: normalized.confidenceScore,
+    detectedCategories: normalized.detectedCategories,
+    detectedLabels,
+    evidence,
+    transcript: normalized.transcript,
+    explanation: normalized.explanation,
+    summary: normalized.summary,
+    recommendedActions: normalized.recommendations,
+    source: alert?.source || source,
+    escalated: Boolean(escalated || alert?.escalated),
+    timestamp: timestamp || alert?.timestamp || alert?.createdAt || normalized.analyzedAt,
   };
 }
 
@@ -234,37 +332,41 @@ export function runDemoRiskAnalysis(transcript) {
  * Analyze conversation text via backend AI endpoint, with demo fallback if backend is offline.
  */
 export async function analyzeConversation(transcript, { source = 'text_input', sessionId } = {}) {
-  try {
-    const { data } = await apiClient.post('/analysis/text', {
-      text: transcript,
-      source,
-      sessionId,
-    });
-    const rawAnalysis = data.analysis || data;
-    return {
-      analysis: normalizeRiskResult({ ...rawAnalysis, isDemo: false }, transcript),
-      alert: data.alert || null,
-      incidentId: data.incidentId || null,
-      isDemo: false,
-    };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
+  const isOfflineDemoSession = localStorage.getItem('dacs_demo') === 'true';
+  if (isOfflineDemoSession) {
     const analysis = runDemoRiskAnalysis(transcript);
     return {
       analysis,
-      alert:
-        analysis.riskLevel === 'HIGH'
-          ? {
-              id: `demo-alert-${Date.now()}`,
-              title: 'High-Risk Digital Arrest / Coercion Pattern',
-              riskScore: analysis.riskScore,
-              riskLevel: analysis.riskLevel,
-              detectedLabels: analysis.suspiciousPhrases,
-              createdAt: new Date().toISOString(),
-            }
-          : null,
+      alert: null,
       incidentId: `demo-inc-${Date.now()}`,
       isDemo: true,
     };
   }
+
+  const { data } = await apiClient.post('/analysis/text', {
+    text: transcript,
+    source,
+    sessionId,
+  });
+  if (!data || typeof data !== 'object' || (!data.analysis && data.riskScore === undefined)) {
+    throw new Error('Malformed analysis response from server.');
+  }
+  const rawAnalysis = data.analysis || data;
+  return {
+    analysis: normalizeRiskResult(
+      {
+        ...rawAnalysis,
+        incidentId: data.incidentId || rawAnalysis?.incidentId || null,
+        sessionId: sessionId || rawAnalysis?.sessionId || null,
+        confidenceScore: data.confidenceScore ?? rawAnalysis?.confidenceScore,
+        evidence: data.evidence ?? rawAnalysis?.evidence,
+        isDemo: false,
+      },
+      transcript
+    ),
+    alert: data.alert || null,
+    incidentId: data.incidentId || null,
+    deduplicated: Boolean(data.deduplicated),
+    isDemo: false,
+  };
 }

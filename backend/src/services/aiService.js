@@ -2,6 +2,25 @@ import fs from 'fs';
 
 const getAiUrl = () => process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
 
+export async function checkAiHealth() {
+  try {
+    const response = await fetch(`${getAiUrl()}/ai/health`, {
+      signal: AbortSignal.timeout(1500)
+    });
+    if (!response.ok) {
+      return { reachable: false, whisperAvailable: false };
+    }
+    const data = await response.json();
+    return {
+      reachable: data?.status === 'ok',
+      whisperAvailable: Boolean(data?.whisperAvailable),
+      transcriptionMode: data?.transcriptionMode || 'unknown'
+    };
+  } catch {
+    return { reachable: false, whisperAvailable: false };
+  }
+}
+
 /**
  * Local mock fallback used ONLY when the Python AI FastAPI service is offline
  * and USE_MOCK_AI_FALLBACK=true so frontend/backend teams can develop independently.
@@ -115,7 +134,7 @@ function localMockAnalyze(text) {
   }
 
   score = Math.min(100, score);
-  const riskLevel = score >= 65 ? 'High' : score >= 30 ? 'Medium' : 'Low';
+  const riskLevel = score >= 70 ? 'High' : score >= 30 ? 'Medium' : 'Low';
   return {
     transcript: text,
     normalizedText: text.trim(),
@@ -170,7 +189,17 @@ export async function analyzeTextWithAI(text, source = 'text_input') {
     if (!response.ok) {
       throw await parseAiError(response, 'AI analysis failed');
     }
-    return await response.json();
+    const parsed = await response.json();
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      !Number.isFinite(Number(parsed.riskScore ?? parsed.risk_score))
+    ) {
+      const invalidErr = new Error('AI detection service returned an invalid analysis payload.');
+      invalidErr.status = 502;
+      throw invalidErr;
+    }
+    return parsed;
   } catch (err) {
     if (process.env.USE_MOCK_AI_FALLBACK === 'false' || (err.status && err.status < 500)) {
       if (!err.status) {

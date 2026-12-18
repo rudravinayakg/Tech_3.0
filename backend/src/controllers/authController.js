@@ -1,6 +1,19 @@
 import bcrypt from 'bcryptjs';
 import { dataStore } from '../services/dataStore.js';
 import { signToken } from '../middleware/authMiddleware.js';
+import { emitToUser } from '../sockets/socketHandler.js';
+
+function sanitizeUser(user) {
+  return {
+    id: String(user.id || user._id),
+    name: user.name,
+    email: user.email,
+    phone: user.phone || '',
+    protectionEnabled: Boolean(user.protectionEnabled),
+    notificationsEnabled: user.notificationsEnabled !== false,
+    saveTranscripts: user.saveTranscripts !== false
+  };
+}
 
 export async function register(req, res, next) {
   try {
@@ -23,12 +36,7 @@ export async function register(req, res, next) {
 
     return res.status(201).json({
       token,
-      user: {
-        id: String(user.id || user._id),
-        name: user.name,
-        email: user.email,
-        phone: user.phone || ''
-      }
+      user: sanitizeUser(user)
     });
   } catch (err) {
     return next(err);
@@ -55,12 +63,67 @@ export async function login(req, res, next) {
     const token = signToken(user);
     return res.json({
       token,
-      user: {
-        id: String(user.id || user._id),
-        name: user.name,
-        email: user.email,
-        phone: user.phone || ''
+      user: sanitizeUser(user)
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function getMe(req, res, next) {
+  try {
+    const user = await dataStore.findUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+    return res.json({ user: sanitizeUser(user) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updatePreferences(req, res, next) {
+  try {
+    const { protectionEnabled, enabled, notificationsEnabled, saveTranscripts } = req.body || {};
+    const updates = {};
+    const nextProtection =
+      typeof protectionEnabled === 'boolean'
+        ? protectionEnabled
+        : typeof enabled === 'boolean'
+        ? enabled
+        : undefined;
+
+    if (typeof nextProtection === 'boolean') updates.protectionEnabled = nextProtection;
+    if (typeof notificationsEnabled === 'boolean') updates.notificationsEnabled = notificationsEnabled;
+    if (typeof saveTranscripts === 'boolean') updates.saveTranscripts = saveTranscripts;
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ error: 'Provide protectionEnabled, notificationsEnabled, or saveTranscripts.' });
+    }
+
+    const updatedUser = await dataStore.updateUserPreferences(req.user.id, updates);
+    if (!updatedUser) {
+      return res.status(404).json({ error: 'User account not found.' });
+    }
+
+    if (updates.protectionEnabled === false) {
+      const stopped = await dataStore.stopAllActiveSessions(req.user.id);
+      for (const session of stopped) {
+        emitToUser(req.user.id, 'session:ended', {
+          sessionId: String(session.id || session._id),
+          endedAt: session.endedAt,
+          maxRiskScore: session.maxRiskScore || 0,
+          summaryReport: session.summaryReport || null
+        });
       }
+      emitToUser(req.user.id, 'monitoring-status', { active: false });
+    } else if (updates.protectionEnabled === true) {
+      emitToUser(req.user.id, 'monitoring-status', { active: true });
+    }
+
+    return res.json({
+      user: sanitizeUser(updatedUser),
+      protectionEnabled: Boolean(updatedUser.protectionEnabled)
     });
   } catch (err) {
     return next(err);

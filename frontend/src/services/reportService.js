@@ -10,39 +10,12 @@ import apiClient from './api';
 
 const LOCAL_INCIDENTS_KEY = 'dacs_demo_incidents';
 
-const DEFAULT_DEMO_INCIDENTS = [
-  {
-    id: 'demo-inc-1',
-    transcript: 'Pay immediately or you will be arrested. Do not tell anyone.',
-    riskScore: 92,
-    riskLevel: 'HIGH',
-    explanation: 'Urgent payment demand combined with arrest threat and isolation tactic.',
-    suspiciousPhrases: ['Pay immediately', 'you will be arrested', 'Do not tell anyone'],
-    source: 'Live Monitor (Demo)',
-    createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-  },
-  {
-    id: 'demo-inc-2',
-    transcript: 'Your bank account is under police investigation.',
-    riskScore: 54,
-    riskLevel: 'MEDIUM',
-    explanation: 'Claims bank account is under police investigation without official verification.',
-    suspiciousPhrases: ['bank account', 'police investigation'],
-    source: 'Manual Text Check (Demo)',
-    createdAt: new Date(Date.now() - 1000 * 60 * 180).toISOString(),
-  },
-];
-
 export function readLocalIncidents() {
   try {
     const raw = localStorage.getItem(LOCAL_INCIDENTS_KEY);
-    if (!raw) {
-      localStorage.setItem(LOCAL_INCIDENTS_KEY, JSON.stringify(DEFAULT_DEMO_INCIDENTS));
-      return DEFAULT_DEMO_INCIDENTS;
-    }
-    return JSON.parse(raw);
+    return raw ? JSON.parse(raw) : [];
   } catch {
-    return DEFAULT_DEMO_INCIDENTS;
+    return [];
   }
 }
 
@@ -53,31 +26,37 @@ export function saveLocalIncident(incident) {
   return updated;
 }
 
-export async function getIncidents() {
-  try {
-    const { data } = await apiClient.get('/reports');
-    return { incidents: data.incidents || [], isDemo: false };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
+export async function getIncidents(riskLevel = '') {
+  const isOfflineDemo = localStorage.getItem('dacs_demo') === 'true';
+  if (isOfflineDemo) {
     return { incidents: readLocalIncidents(), isDemo: true };
   }
+  const params = riskLevel && riskLevel !== 'All' ? { riskLevel } : undefined;
+  const { data } = await apiClient.get('/reports', { params });
+  return { incidents: data.incidents || [], isDemo: false };
+}
+
+export async function getIncidentById(incidentId) {
+  const { data } = await apiClient.get(`/reports/${incidentId}`);
+  return data.incident;
+}
+
+export async function updateIncidentStatus(incidentId, payload) {
+  const { data } = await apiClient.patch(`/reports/${incidentId}`, payload);
+  return data.incident;
+}
+
+export async function downloadIncidentPdfFile(incidentId) {
+  const response = await apiClient.get(`/reports/${incidentId}/pdf`, {
+    responseType: 'blob',
+    timeout: 15000,
+  });
+  return response.data;
 }
 
 export async function createIncidentReport(payload) {
-  try {
-    const { data } = await apiClient.post('/reports', payload);
-    return { report: data, isDemo: false };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
-    return {
-      report: {
-        id: `demo-rep-${Date.now()}`,
-        ...payload,
-        createdAt: new Date().toISOString(),
-      },
-      isDemo: true,
-    };
-  }
+  const { data } = await apiClient.post('/reports', payload);
+  return { report: data, isDemo: false };
 }
 
 /**

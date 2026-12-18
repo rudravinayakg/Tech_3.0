@@ -81,3 +81,19 @@ npm run preview
 3. **Bank / OTP Phishing**:
    > `"Your bank KYC is suspended today. Share your OTP and UPI PIN right now to avoid account freeze."`
    - Expected: Risk Score `>= 65` (High), detects bank verification scam, OTP/credential request, urgency.
+
+---
+
+## Production Deployment Checklist (HTTPS & Security)
+
+1. **HTTPS Required**: Browsers require HTTPS for `navigator.mediaDevices.getUserMedia` (microphone), Service Workers, and `Notification` permissions on non-localhost domains. Place Nginx, Caddy, or a managed cloud TLS load balancer in front of the app.
+2. **Reverse Proxy Routing**: Serve the built `frontend/dist` bundle statically and proxy `/api/*` and `/socket.io/*` (with WebSocket upgrade headers) to the Node.js backend (`:5000`), keeping the Python FastAPI service (`:8000`) on an internal private network only.
+3. **Required Production Environment Variables (`backend/.env`)**:
+   - `NODE_ENV=production`
+   - `ALLOW_IN_MEMORY_DB=false`
+   - `USE_MOCK_AI_FALLBACK=false`
+   - `JWT_SECRET=<at-least-32-char-random-secret>` (the backend refuses to start in production with placeholder secrets)
+   - `MONGODB_URI=<managed-mongodb-tls-uri>`
+   - `AI_SERVICE_URL=<internal-ai-service-url>`
+   - `FRONTEND_ORIGIN=https://your-domain.com`
+4. **Audio Upload Limits**: `multer` rejects non-audio MIME types/extensions (`HTTP 400`) and enforces a `15 MB` upload cap (`HTTP 413`). Ensure your reverse proxy (e.g., Nginx `client_max_body_size 16m;`) matches.
