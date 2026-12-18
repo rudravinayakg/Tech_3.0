@@ -1,7 +1,14 @@
 import jwt from 'jsonwebtoken';
 
 export function getJwtSecret() {
-  return process.env.JWT_SECRET || 'dev-hackathon-coercion-shield-secret';
+  const secret = process.env.JWT_SECRET;
+  if (
+    process.env.NODE_ENV === 'production' &&
+    (!secret || secret === 'replace-with-strong-secret-in-production' || secret.length < 16)
+  ) {
+    throw new Error('Production startup requires a strong JWT_SECRET environment variable (16+ characters).');
+  }
+  return secret || 'dev-hackathon-coercion-shield-secret';
 }
 
 export function signToken(user) {

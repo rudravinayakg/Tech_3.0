@@ -25,7 +25,7 @@ const NAV_ITEMS = [
 ];
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { user, protectionOn, spamCallsDetected, logout } = useShield();
+  const { user, protectionOn, protectionStatus, spamCallsDetected, logout } = useShield();
 
   return (
     <>
@@ -55,7 +55,7 @@ export default function Sidebar({ isOpen, onClose }) {
 
         <div className="sidebar-status-pill">
           <span className={`status-dot ${protectionOn ? 'dot-active' : 'dot-idle'}`} />
-          <span>{protectionOn ? 'Monitoring Active' : 'Protection Ready'}</span>
+          <span>{protectionStatus}</span>
         </div>
 
         <nav className="sidebar-nav">

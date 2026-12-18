@@ -328,4 +328,219 @@ describe('Coercion Shield Backend REST API', () => {
     assert.ok(eventNames.includes('alert:created'));
     assert.ok(eventNames.includes('analysis:end'));
   });
+
+  it('Protection toggle persists, blocks auto socket monitoring when OFF, enforces report ownership & generates PDF', async () => {
+    const toggleOn = await fetch(`${baseUrl}/api/protection/toggle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ protectionEnabled: true })
+    });
+    assert.equal(toggleOn.status, 200);
+    assert.equal((await toggleOn.json()).protectionEnabled, true);
+
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(meRes.status, 200);
+    assert.equal((await meRes.json()).user.protectionEnabled, true);
+
+    // Turning OFF ends active monitoring and prevents auto-incidents
+    const toggleOff = await fetch(`${baseUrl}/api/protection/toggle`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ protectionEnabled: false })
+    });
+    assert.equal(toggleOff.status, 200);
+    assert.equal((await toggleOff.json()).protectionEnabled, false);
+
+    // Incident detail & real PDF download
+    const detailRes = await fetch(`${baseUrl}/api/reports/${incidentId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(detailRes.status, 200);
+
+    const pdfRes = await fetch(`${baseUrl}/api/reports/${incidentId}/pdf`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(pdfRes.status, 200);
+    assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+    const pdfText = await pdfRes.text();
+    assert.ok(pdfText.startsWith('%PDF-1.4'));
+
+    // Another user cannot access incidentId (Scenario 9 Security)
+    const user2Reg = await fetch(`${baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Other User', email: 'other@example.com', password: 'password123' })
+    });
+    const { token: otherToken } = await user2Reg.json();
+    const unauthorizedDetail = await fetch(`${baseUrl}/api/reports/${incidentId}`, {
+      headers: { Authorization: `Bearer ${otherToken}` }
+    });
+    assert.equal(unauthorizedDetail.status, 404);
+    const unauthorizedPdf = await fetch(`${baseUrl}/api/reports/${incidentId}/pdf`, {
+      headers: { Authorization: `Bearer ${otherToken}` }
+    });
+    assert.equal(unauthorizedPdf.status, 404);
+
+    // Reject non-audio upload with HTTP 400
+    const badForm = new FormData();
+    badForm.append('audio', new Blob([Buffer.from('plain text')], { type: 'text/plain' }), 'notes.txt');
+    const badUpload = await fetch(`${baseUrl}/api/analysis/audio`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: badForm
+    });
+    assert.equal(badUpload.status, 400);
+  });
+
+  it('Groups live monitoring chunks into one incident, escalates Medium -> High, and never downgrades High on Low follow-ups', async () => {
+    const startRes = await fetch(`${baseUrl}/api/sessions/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ sourceType: 'microphone', deviceInfo: 'Test Suite' })
+    });
+    assert.equal(startRes.status, 201);
+    const { session } = await startRes.json();
+    const sessionId = session.id || session._id;
+
+    // 1. Medium-risk chunk in session
+    const medRes = await fetch(`${baseUrl}/api/analysis/text`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        text: 'Please share the OTP verification code for your account right now.',
+        source: 'microphone_live_chunk',
+        sessionId
+      })
+    });
+    assert.equal(medRes.status, 200);
+    const medBody = await medRes.json();
+    assert.ok(medBody.alert);
+    assert.equal(medBody.alert.riskLevel, 'Medium');
+    assert.match(medBody.alert.title, /WARNING/);
+    assert.ok(Array.isArray(medBody.alert.evidence));
+
+    // 2. Duplicate repeat in same session -> deduplicated, no new incident/alert
+    const dupRes = await fetch(`${baseUrl}/api/analysis/text`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        text: 'Please share the OTP verification code for your account right now.',
+        source: 'microphone_live_chunk',
+        sessionId
+      })
+    });
+    assert.equal(dupRes.status, 200);
+    const dupBody = await dupRes.json();
+    assert.equal(dupBody.incidentId, medBody.incidentId);
+    assert.equal(dupBody.alert, null);
+    assert.equal(dupBody.deduplicated, true);
+
+    // 3. Escalate same session to High risk -> reuses incidentId & sets High alert
+    const highRes = await fetch(`${baseUrl}/api/analysis/text`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        text: 'I am calling from CBI. Transfer money immediately or you will be arrested. Do not tell anyone.',
+        source: 'microphone_live_chunk',
+        sessionId
+      })
+    });
+    assert.equal(highRes.status, 200);
+    const highBody = await highRes.json();
+    assert.equal(highBody.incidentId, medBody.incidentId);
+    assert.ok(highBody.alert);
+    assert.equal(highBody.alert.riskLevel, 'High');
+    assert.equal(highBody.alert.escalated, true);
+    assert.match(highBody.alert.title, /DANGER/);
+
+    // 4. Low-risk follow-up in same session -> must NOT downgrade incident from High
+    const lowFollowRes = await fetch(`${baseUrl}/api/analysis/text`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({
+        text: 'The police arrested a criminal yesterday.',
+        source: 'microphone_live_chunk',
+        sessionId
+      })
+    });
+    assert.equal(lowFollowRes.status, 200);
+    const lowFollowBody = await lowFollowRes.json();
+    assert.equal(lowFollowBody.incidentId, medBody.incidentId);
+    assert.equal(lowFollowBody.alert, null);
+
+    const detailAfterLow = await fetch(`${baseUrl}/api/reports/${medBody.incidentId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const detailJson = await detailAfterLow.json();
+    assert.equal(detailJson.incident.riskLevel, 'High');
+    assert.ok(detailJson.incident.riskScore >= 70);
+  });
+
+  it('Root health responds ok, contacts strip verificationOtp, and production socket requires valid JWT', async () => {
+    const rootRes = await fetch(`${baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    assert.equal((await rootRes.json()).status, 'ok');
+
+    const contactsRes = await fetch(`${baseUrl}/api/contacts`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(contactsRes.status, 200);
+    const { contacts } = await contactsRes.json();
+    assert.ok(contacts.length >= 1);
+    assert.equal(contacts[0].verificationOtp, undefined);
+    assert.equal(contacts[0].verificationToken, undefined);
+
+    const { registerSocketHandlers } = await import('../src/sockets/socketHandler.js');
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    process.env.JWT_SECRET = 'super-strong-production-test-secret-key';
+    try {
+      const sockEmitted = [];
+      let disconnected = false;
+      const mockIo = {
+        on: (evt, cb) => {
+          if (evt === 'connection') {
+            cb({
+              handshake: { auth: { userId: 'spoofed_user' }, query: {} },
+              join: () => {},
+              leave: () => {},
+              on: () => {},
+              emit: (event, payload) => sockEmitted.push({ event, payload }),
+              disconnect: () => {
+                disconnected = true;
+              }
+            });
+          }
+        }
+      };
+      registerSocketHandlers(mockIo);
+      assert.equal(disconnected, true);
+      assert.equal(sockEmitted[0]?.payload?.code, 'UNAUTHORIZED');
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
 });

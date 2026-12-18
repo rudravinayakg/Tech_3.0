@@ -12,6 +12,7 @@ import {
   ArrowRight,
   Upload,
   FileAudio,
+  Power,
   Video,
   VideoOff,
   Monitor,
@@ -20,6 +21,7 @@ import {
 import { useShield } from '../context/ShieldContext';
 import { useMicrophone } from '../hooks/useMicrophone';
 import { useFaceMonitor } from '../hooks/useFaceMonitor';
+import { getSocket } from '../services/socketService';
 
 const SAMPLE_CONVERSATIONS = [
   {
@@ -41,6 +43,12 @@ const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 export default function Monitoring() {
   const navigate = useNavigate();
   const {
+    protectionOn,
+    protectionStatus,
+    toggleProtection,
+    registerMicStopper,
+    setIsMicActive,
+    activeSession,
     startMonitoring,
     stopMonitoring,
     analyzeText,
@@ -147,7 +155,7 @@ export default function Monitoring() {
   };
 
   const handleRecordedAudioReady = async (file, spokenText) => {
-    if (!file || file.size === 0) return;
+    if (!file || file.size === 0 || !protectionOn) return;
     setError('');
     setAudioBusy(true);
     setStatusMsg('Transcribing and analyzing recorded audio...');
@@ -157,14 +165,37 @@ export default function Monitoring() {
       if (transcribedText) {
         setManualText(transcribedText);
       }
+      const sttMode = String(res.transcription?.mode || '');
+      const isWhisperStt = sttMode.includes('whisper');
       setStatusMsg(
-        `Recording analyzed (${res.transcription?.mode === 'whisper' ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+        `Recording analyzed (${isWhisperStt ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
       );
     } catch (err) {
-      setError(err.message || 'Could not transcribe or analyze the recorded audio.');
-      setStatusMsg('');
+      if (err?.status === 422 && !spokenText?.trim()) {
+        setStatusMsg('Monitoring stopped — no clear speech was captured from the microphone.');
+      } else {
+        setError(err.message || 'Could not transcribe or analyze the recorded audio.');
+        setStatusMsg('');
+      }
     } finally {
       setAudioBusy(false);
+    }
+  };
+
+  const handleSpokenChunk = (chunkText) => {
+    if (!protectionOn || !chunkText || chunkText.trim().length < 6) return;
+    const sock = getSocket();
+    if (sock?.connected) {
+      const payload = {
+        sessionId: activeSession?.id || activeSession?._id || null,
+        text: chunkText.trim(),
+        source: 'microphone_live_chunk',
+      };
+      if (fuseFaceSignals && faceMetrics.faceDetected) {
+        payload.faceRiskScore = faceMetrics.faceRiskScore;
+        payload.faceReasons = faceMetrics.humanReasons;
+      }
+      sock.emit('analysis:update', payload);
     }
   };
 
@@ -179,12 +210,23 @@ export default function Monitoring() {
     stopRecording,
     clearLiveSpeechText,
   } = useMicrophone({
+    onTranscriptChunk: handleSpokenChunk,
     onAudioReady: handleRecordedAudioReady,
+    onRecordingChange: setIsMicActive,
   });
+
+  useEffect(() => {
+    registerMicStopper(stopRecording);
+    return () => registerMicStopper(null);
+  }, [registerMicStopper, stopRecording]);
 
   const handleStartMonitoring = async () => {
     setError('');
     setStatusMsg('');
+    if (!protectionOn) {
+      setError('Turn Protection ON first to start automatic live microphone monitoring.');
+      return;
+    }
     const granted = await startRecording();
     if (granted) {
       await startMonitoring('microphone').catch(() => {});
@@ -232,8 +274,10 @@ export default function Monitoring() {
       if (transcribedText) {
         setManualText(transcribedText);
       }
+      const sttMode = String(res.transcription?.mode || '');
+      const isWhisperStt = sttMode.includes('whisper');
       setStatusMsg(
-        `Audio analyzed (${res.transcription?.mode === 'whisper' ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+        `Audio analyzed (${isWhisperStt ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
       );
     } catch (err) {
       setError(err.message || 'Audio transcription or analysis failed.');
@@ -337,7 +381,16 @@ export default function Monitoring() {
           </div>
 
           <div className="row-actions">
-            {!isRecording ? (
+            {!protectionOn ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => toggleProtection(true)}
+              >
+                <Power size={17} />
+                Turn Protection ON ({protectionStatus})
+              </button>
+            ) : !isRecording ? (
               <button type="button" className="btn btn-primary" onClick={handleStartMonitoring}>
                 <Mic size={17} />
                 Start Monitoring

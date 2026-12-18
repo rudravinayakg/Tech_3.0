@@ -1,0 +1,44 @@
+services:
+  - type: web
+    name: coercion-shield-ai
+    runtime: python
+    rootDir: ai-engine
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /ai/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: WHISPER_MODE
+        value: auto
+      - key: WHISPER_MODEL
+        value: tiny
+      - key: ENABLE_ML_CLASSIFIER
+        value: "true"
+      - key: CORS_ORIGINS
+        sync: false
+
+  - type: web
+    name: coercion-shield-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOW_IN_MEMORY_DB
+        value: "false"
+      - key: USE_MOCK_AI_FALLBACK
+        value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: AI_SERVICE_URL
+        sync: false

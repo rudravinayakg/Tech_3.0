@@ -27,6 +27,14 @@ export const dataStore = {
     return normalizeDoc(await User.findOne({ email: clean }));
   },
 
+  async findUserById(userId) {
+    if (isUsingMemoryDb()) {
+      return memoryStore.users.find((u) => String(u._id) === String(userId)) || null;
+    }
+    if (!isValidObjectId(userId)) return null;
+    return normalizeDoc(await User.findById(userId));
+  },
+
   async createUser({ name, email, passwordHash, phone }) {
     const clean = email.toLowerCase().trim();
     if (isUsingMemoryDb()) {
@@ -37,6 +45,8 @@ export const dataStore = {
         passwordHash,
         phone: phone || '',
         protectionEnabled: false,
+        notificationsEnabled: true,
+        saveTranscripts: true,
         createdAt: new Date().toISOString()
       };
       user.id = user._id;
@@ -44,6 +54,43 @@ export const dataStore = {
       return user;
     }
     return normalizeDoc(await User.create({ name, email: clean, passwordHash, phone }));
+  },
+
+  async updateUserPreferences(userId, updates) {
+    const allowed = {};
+    if (typeof updates.protectionEnabled === 'boolean') allowed.protectionEnabled = updates.protectionEnabled;
+    if (typeof updates.notificationsEnabled === 'boolean') allowed.notificationsEnabled = updates.notificationsEnabled;
+    if (typeof updates.saveTranscripts === 'boolean') allowed.saveTranscripts = updates.saveTranscripts;
+
+    if (isUsingMemoryDb()) {
+      const user = memoryStore.users.find((u) => String(u._id) === String(userId));
+      if (!user) return null;
+      Object.assign(user, allowed);
+      return user;
+    }
+    if (!isValidObjectId(userId)) return null;
+    return normalizeDoc(await User.findByIdAndUpdate(userId, allowed, { new: true }));
+  },
+
+  async stopAllActiveSessions(userId) {
+    if (isUsingMemoryDb()) {
+      const active = memoryStore.sessions.filter(
+        (s) => String(s.userId) === String(userId) && s.status === 'active'
+      );
+      const stopped = [];
+      for (const s of active) {
+        const res = await this.stopSession({ sessionId: s._id, userId });
+        if (res) stopped.push(res);
+      }
+      return stopped;
+    }
+    const active = await Session.find({ userId, status: 'active' });
+    const stopped = [];
+    for (const s of active) {
+      const res = await this.stopSession({ sessionId: String(s._id), userId });
+      if (res) stopped.push(res);
+    }
+    return stopped;
   },
 
   async createSession({ userId, sourceType, deviceInfo }) {
@@ -172,12 +219,34 @@ export const dataStore = {
     return normalizeDoc(session);
   },
 
+  async findRecentDuplicateIncident({ userId, contentHash, windowMs = 15000 }) {
+    if (!contentHash) return null;
+    const cutoff = Date.now() - windowMs;
+    if (isUsingMemoryDb()) {
+      return (
+        memoryStore.incidents.find(
+          (i) =>
+            String(i.userId) === String(userId) &&
+            i.contentHash === contentHash &&
+            new Date(i.createdAt).getTime() >= cutoff
+        ) || null
+      );
+    }
+    const found = await Incident.findOne({
+      userId,
+      contentHash,
+      createdAt: { $gte: new Date(cutoff) }
+    }).sort({ createdAt: -1 });
+    return normalizeDoc(found);
+  },
+
   async createIncident(payload) {
     if (isUsingMemoryDb()) {
       const inc = {
         _id: makeId(),
         ...payload,
         preservedForReport: Boolean(payload.preservedForReport),
+        status: payload.status || (payload.riskLevel === 'Low' ? 'safe' : 'flagged'),
         createdAt: new Date().toISOString()
       };
       inc.id = inc._id;
@@ -191,30 +260,89 @@ export const dataStore = {
     return normalizeDoc(await Incident.create(cleanPayload));
   },
 
-  async listIncidents(userId) {
+  async findActiveSessionIncident({ userId, sessionId }) {
+    if (!sessionId) return null;
     if (isUsingMemoryDb()) {
-      return memoryStore.incidents.filter((i) => String(i.userId) === String(userId));
+      const matches = memoryStore.incidents.filter(
+        (i) => String(i.userId) === String(userId) && String(i.sessionId || '') === String(sessionId)
+      );
+      return matches[0] || null;
     }
-    const list = await Incident.find({ userId }).sort({ createdAt: -1 }).limit(100);
-    return list.map(normalizeDoc);
+    if (!isValidObjectId(sessionId)) return null;
+    const found = await Incident.findOne({ userId, sessionId }).sort({ createdAt: -1 });
+    return normalizeDoc(found);
   },
 
-  async updateIncidentReport({ incidentId, userId, callerInfo, platform, notes }) {
+  async mergeSessionIncident({ incidentId, userId, updates }) {
     if (isUsingMemoryDb()) {
       const inc = memoryStore.incidents.find(
-        (i) => i._id === incidentId && String(i.userId) === String(userId)
+        (i) => String(i._id) === String(incidentId) && String(i.userId) === String(userId)
       );
       if (!inc) return null;
-      inc.callerInfo = callerInfo || inc.callerInfo;
-      inc.platform = platform || inc.platform;
-      inc.notes = notes || inc.notes;
-      inc.preservedForReport = true;
+      Object.assign(inc, updates);
       return inc;
     }
     if (!isValidObjectId(incidentId)) return null;
     const updated = await Incident.findOneAndUpdate(
       { _id: incidentId, userId },
-      { callerInfo, platform, notes, preservedForReport: true },
+      updates,
+      { new: true }
+    );
+    return normalizeDoc(updated);
+  },
+
+  async getIncidentById({ incidentId, userId }) {
+    if (isUsingMemoryDb()) {
+      return (
+        memoryStore.incidents.find(
+          (i) => String(i._id) === String(incidentId) && String(i.userId) === String(userId)
+        ) || null
+      );
+    }
+    if (!isValidObjectId(incidentId)) return null;
+    return normalizeDoc(await Incident.findOne({ _id: incidentId, userId }));
+  },
+
+  async listIncidents(userId, { riskLevel } = {}) {
+    if (isUsingMemoryDb()) {
+      return memoryStore.incidents.filter((i) => {
+        if (String(i.userId) !== String(userId)) return false;
+        if (riskLevel && String(i.riskLevel).toLowerCase() !== String(riskLevel).toLowerCase()) {
+          return false;
+        }
+        return true;
+      });
+    }
+    const query = { userId };
+    if (riskLevel && ['Low', 'Medium', 'High'].includes(riskLevel)) {
+      query.riskLevel = riskLevel;
+    }
+    const list = await Incident.find(query).sort({ createdAt: -1 }).limit(200);
+    return list.map(normalizeDoc);
+  },
+
+  async updateIncidentReport({ incidentId, userId, callerInfo, platform, notes, status }) {
+    if (isUsingMemoryDb()) {
+      const inc = memoryStore.incidents.find(
+        (i) => String(i._id) === String(incidentId) && String(i.userId) === String(userId)
+      );
+      if (!inc) return null;
+      if (callerInfo !== undefined) inc.callerInfo = callerInfo || inc.callerInfo;
+      if (platform !== undefined) inc.platform = platform || inc.platform;
+      if (notes !== undefined) inc.notes = notes || inc.notes;
+      if (status !== undefined) inc.status = status;
+      inc.preservedForReport = true;
+      return inc;
+    }
+    if (!isValidObjectId(incidentId)) return null;
+    const updates = { preservedForReport: true };
+    if (callerInfo !== undefined) updates.callerInfo = callerInfo;
+    if (platform !== undefined) updates.platform = platform;
+    if (notes !== undefined) updates.notes = notes;
+    if (status !== undefined) updates.status = status;
+    const updated = await Incident.findOneAndUpdate(
+      { _id: incidentId, userId },
+      updates,
       { new: true }
     );
     return normalizeDoc(updated);

@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import apiClient, { setUnauthorizedHandler } from '../services/api';
+import { fetchCurrentUser, fetchSystemHealth, updateUserPreferences } from '../services/authService';
 import { startMonitoringSession, stopMonitoringSession, submitAudioForAnalysis } from '../services/monitoringService';
-import { analyzeConversation, normalizeRiskResult, runDemoRiskAnalysis } from '../services/riskService';
+import { analyzeConversation, buildThreatWarningPayload, normalizeRiskResult } from '../services/riskService';
 import {
   addContact,
   deleteContact,
@@ -9,7 +10,7 @@ import {
   sendEmergencyAlert,
   updateContact,
 } from '../services/contactService';
-import { getIncidents, saveLocalIncident } from '../services/reportService';
+import { getIncidents, saveLocalIncident, updateIncidentStatus } from '../services/reportService';
 import {
   checkCallerRisk,
   DEMO_CALL_CASES,
@@ -18,7 +19,7 @@ import {
   reportSuspiciousNumber,
   writeLocalSpamHistory,
 } from '../services/spamCallService';
-import { connectSocket, disconnectSocket, emitMonitoringStatus } from '../services/socketService';
+import { connectSocket, disconnectSocket, emitMonitoringStatus, getSocket } from '../services/socketService';
 import { useNotifications } from '../hooks/useNotifications';
 
 const ShieldContext = createContext(null);
@@ -32,6 +33,32 @@ function readStoredUser() {
   }
 }
 
+function getWarningStorageKey(uid) {
+  return `cs_active_warning_${uid || 'anon'}`;
+}
+
+function readStoredWarning(uid) {
+  try {
+    const raw = sessionStorage.getItem(getWarningStorageKey(uid));
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredWarning(uid, warning) {
+  try {
+    const key = getWarningStorageKey(uid);
+    if (warning) {
+      sessionStorage.setItem(key, JSON.stringify(warning));
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
 function readStoredFaceReport() {
   try {
     const raw = localStorage.getItem('dacs_last_face_report');
@@ -41,12 +68,103 @@ function readStoredFaceReport() {
   }
 }
 
+function mergeCategoryArrays(existingCats = [], incomingCats = []) {
+  const map = new Map();
+  for (const cat of [...existingCats, ...incomingCats]) {
+    const key = cat?.category || cat?.label;
+    if (!key) continue;
+    const prev = map.get(key);
+    if (!prev) {
+      map.set(key, { ...cat, matchedPhrases: Array.from(new Set(cat.matchedPhrases || [])) });
+    } else {
+      map.set(key, {
+        ...prev,
+        confidence: Math.max(Number(prev.confidence || 0), Number(cat.confidence || 0)),
+        matchedPhrases: Array.from(new Set([...(prev.matchedPhrases || []), ...(cat.matchedPhrases || [])])),
+      });
+    }
+  }
+  return Array.from(map.values());
+}
+
+function mergeThreatWarnings(prev, incoming) {
+  if (!prev) return incoming;
+  const prevHigh = prev.riskLevel === 'HIGH';
+  const incHigh = incoming.riskLevel === 'HIGH';
+  const finalLevel = prevHigh || incHigh ? 'HIGH' : 'MEDIUM';
+
+  // Never downgrade a HIGH risk warning based on a later lower score chunk.
+  const finalScore =
+    prevHigh && !incHigh
+      ? prev.riskScore
+      : Math.max(Number(prev.riskScore || 0), Number(incoming.riskScore || 0));
+
+  const mergedEvidence = Array.from(
+    new Set([...(prev.evidence || []), ...(incoming.evidence || [])])
+  ).filter(Boolean);
+  const mergedLabels = Array.from(
+    new Set([...(prev.detectedLabels || []), ...(incoming.detectedLabels || [])])
+  ).filter(Boolean);
+  const mergedCategories = mergeCategoryArrays(prev.detectedCategories, incoming.detectedCategories);
+  const mergedActions = Array.from(
+    new Set([...(incoming.recommendedActions || []), ...(prev.recommendedActions || [])])
+  ).filter(Boolean);
+
+  const prevTx = String(prev.transcript || '').trim();
+  const incTx = String(incoming.transcript || '').trim();
+  const mergedTranscript =
+    incTx && !prevTx.toLowerCase().includes(incTx.toLowerCase())
+      ? prevTx
+        ? `${prevTx}\n${incTx}`
+        : incTx
+      : prevTx || incTx;
+
+  const confCandidates = [prev.confidenceScore, incoming.confidenceScore].filter(
+    (v) => typeof v === 'number' && Number.isFinite(v)
+  );
+
+  return {
+    ...prev,
+    ...incoming,
+    id: incoming.id || prev.id,
+    alertId: incoming.alertId || prev.alertId || null,
+    incidentId: incoming.incidentId || prev.incidentId || null,
+    sessionId: incoming.sessionId || prev.sessionId || null,
+    title:
+      finalLevel === 'HIGH'
+        ? 'DANGER — POSSIBLE DIGITAL ARREST / FINANCIAL SCAM'
+        : 'WARNING — SUSPICIOUS CONVERSATION DETECTED',
+    riskScore: finalScore,
+    riskLevel: finalLevel,
+    confidenceScore: confCandidates.length ? Math.max(...confCandidates) : null,
+    detectedCategories: mergedCategories,
+    detectedLabels: mergedLabels,
+    evidence: mergedEvidence,
+    transcript: mergedTranscript,
+    explanation:
+      !prevHigh || incHigh ? incoming.explanation || prev.explanation : prev.explanation,
+    summary: !prevHigh || incHigh ? incoming.summary || prev.summary : prev.summary,
+    recommendedActions: mergedActions,
+    escalated: Boolean((!prevHigh && incHigh) || prev.escalated || incoming.escalated),
+    timestamp: incoming.timestamp || prev.timestamp,
+  };
+}
+
 export function ShieldProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('dacs_token') || '');
   const [user, setUser] = useState(readStoredUser);
   const [isDemoMode, setIsDemoMode] = useState(() => localStorage.getItem('dacs_demo') === 'true');
-  const [protectionOn, setProtectionOn] = useState(false);
+  const [protectionOn, setProtectionOn] = useState(() => Boolean(readStoredUser()?.protectionEnabled));
+  const [protectionBusy, setProtectionBusy] = useState(false);
+  const [systemHealth, setSystemHealth] = useState({
+    checked: false,
+    backendReachable: true,
+    aiServiceReachable: true,
+    whisperAvailable: false,
+    dbConnected: true,
+  });
   const [activeSession, setActiveSession] = useState(null);
+  const [isMicActive, setIsMicActive] = useState(false);
   const [latestAnalysis, setLatestAnalysis] = useState(null);
   const [transcriptFeed, setTranscriptFeed] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -55,7 +173,10 @@ export function ShieldProvider({ children }) {
   const [spamCallHistory, setSpamCallHistory] = useState([]);
   const [activeSpamAlert, setActiveSpamAlert] = useState(null);
   const [spamSoundEnabled, setSpamSoundEnabled] = useState(false);
-  const [activeWarning, setActiveWarning] = useState(null);
+  const [activeWarning, setActiveWarning] = useState(() => {
+    const stored = readStoredUser();
+    return readStoredWarning(stored?.id || stored?._id);
+  });
   const [lastFaceReport, setLastFaceReportState] = useState(readStoredFaceReport);
   const [isFaceStreamActive, setIsFaceStreamActive] = useState(false);
   const [faceMonitorContext, setFaceMonitorContext] = useState(() => {
@@ -68,12 +189,176 @@ export function ShieldProvider({ children }) {
       expressionState: saved.expressionState,
     };
   });
-  const [privacySettings, setPrivacySettings] = useState({
-    storeLocalHistory: true,
-    requireEmergencyConfirm: true,
+  const acknowledgedMapRef = useRef(new Map());
+  const [privacySettings, setPrivacySettings] = useState(() => {
+    const stored = readStoredUser();
+    return {
+      saveTranscripts: stored?.saveTranscripts !== false,
+      notificationsEnabled: stored?.notificationsEnabled !== false,
+      storeLocalHistory: true,
+      requireEmergencyConfirm: true,
+    };
   });
+  const micStopperRef = useRef(null);
 
   const { permission: notifPermission, enableNotifications, notifyScam } = useNotifications();
+
+  const registerMicStopper = useCallback((fn) => {
+    micStopperRef.current = fn;
+  }, []);
+
+  const refreshSystemHealth = useCallback(async () => {
+    if (localStorage.getItem('dacs_demo') === 'true') return null;
+    try {
+      const data = await fetchSystemHealth();
+      setSystemHealth({
+        checked: true,
+        backendReachable: true,
+        aiServiceReachable: Boolean(data?.aiServiceReachable),
+        whisperAvailable: Boolean(data?.whisperAvailable),
+        dbConnected: data?.dbConnected !== false,
+      });
+      return data;
+    } catch {
+      setSystemHealth({
+        checked: true,
+        backendReachable: false,
+        aiServiceReachable: false,
+        whisperAvailable: false,
+        dbConnected: false,
+      });
+      return null;
+    }
+  }, []);
+
+  const userId = user?.id || user?._id || '';
+
+  useEffect(() => {
+    if (userId) {
+      writeStoredWarning(userId, activeWarning);
+    }
+  }, [activeWarning, userId]);
+
+  const triggerWarningFromPayload = useCallback(
+    ({
+      analysis = null,
+      alert = null,
+      incidentId = null,
+      sessionId = null,
+      source = 'text_input',
+      timestamp = null,
+      escalated = false,
+      deduplicated = false,
+      shouldNotify = true,
+    } = {}) => {
+      if (deduplicated) return null;
+
+      const candidate = buildThreatWarningPayload({
+        analysis,
+        alert,
+        incidentId,
+        sessionId,
+        source,
+        timestamp,
+        escalated,
+      });
+
+      if (!candidate) return null;
+
+      const incomingIsHigh = candidate.riskLevel === 'HIGH';
+      const ackKeys = [
+        candidate.alertId ? `alert:${candidate.alertId}` : null,
+        candidate.incidentId ? `inc:${candidate.incidentId}` : null,
+        candidate.transcript ? `tx:${candidate.transcript.trim().toLowerCase()}` : null,
+      ].filter(Boolean);
+
+      const wasSuppressedByAck = ackKeys.some((key) => {
+        const ackLevel = acknowledgedMapRef.current.get(key);
+        if (!ackLevel) return false;
+        // High-risk alerts are NEVER suppressed by an earlier Medium acknowledgement.
+        return ackLevel === 'HIGH' || !incomingIsHigh;
+      });
+
+      if (candidate.alertId) {
+        setAlerts((prev) => {
+          const existingIdx = prev.findIndex(
+            (a) => String(a?.alertId || a?.id || a?._id || '') === String(candidate.alertId)
+          );
+          if (existingIdx !== -1) {
+            const copy = [...prev];
+            copy[existingIdx] = candidate;
+            return copy;
+          }
+          return [candidate, ...prev].slice(0, 20);
+        });
+      }
+
+      setActiveWarning((prev) => {
+        if (!prev) {
+          return wasSuppressedByAck ? null : candidate;
+        }
+        const prevTx = String(prev.transcript || '').trim().toLowerCase();
+        const incTx = String(candidate.transcript || '').trim().toLowerCase();
+        const prevEv = new Set((prev.evidence || []).map((e) => String(e).toLowerCase()));
+        const hasNewEvidence = (candidate.evidence || []).some(
+          (e) => !prevEv.has(String(e).toLowerCase())
+        );
+        if (
+          prev.incidentId &&
+          prev.incidentId === candidate.incidentId &&
+          prev.riskLevel === candidate.riskLevel &&
+          Number(prev.riskScore) === Number(candidate.riskScore) &&
+          incTx === prevTx &&
+          !hasNewEvidence
+        ) {
+          return prev;
+        }
+        return mergeThreatWarnings(prev, candidate);
+      });
+
+      if (shouldNotify && !wasSuppressedByAck && privacySettings.notificationsEnabled) {
+        notifyScam({
+          title: candidate.title,
+          body: `Risk Score ${candidate.riskScore}/100 (${candidate.riskLevel})`,
+        });
+      }
+
+      return candidate;
+    },
+    [notifyScam, privacySettings.notificationsEnabled]
+  );
+
+  const acknowledgeWarning = useCallback(async () => {
+    const current = activeWarning;
+    if (!current) return;
+
+    const keysToMark = [
+      current.alertId ? `alert:${current.alertId}` : null,
+      current.incidentId ? `inc:${current.incidentId}` : null,
+      current.transcript ? `tx:${current.transcript.trim().toLowerCase()}` : null,
+    ].filter(Boolean);
+    for (const key of keysToMark) {
+      const existing = acknowledgedMapRef.current.get(key);
+      acknowledgedMapRef.current.set(
+        key,
+        existing === 'HIGH' || current.riskLevel === 'HIGH' ? 'HIGH' : 'MEDIUM'
+      );
+    }
+
+    setActiveWarning(null);
+    writeStoredWarning(userId, null);
+
+    if (current.alertId && !token?.startsWith('demo-token-')) {
+      setAlerts((prev) =>
+        prev.map((a) =>
+          String(a?.alertId || a?.id || a?._id || '') === String(current.alertId)
+            ? { ...a, acknowledged: true }
+            : a
+        )
+      );
+      await apiClient.patch(`/alerts/${current.alertId}/acknowledge`).catch(() => {});
+    }
+  }, [activeWarning, token, userId]);
 
   const updateLastFaceReport = useCallback((report) => {
     setLastFaceReportState(report);
@@ -129,9 +414,13 @@ export function ShieldProvider({ children }) {
   );
 
   const logout = useCallback(() => {
+    micStopperRef.current?.(true);
+    setIsMicActive(false);
     localStorage.removeItem('dacs_token');
     localStorage.removeItem('dacs_user');
     localStorage.removeItem('dacs_demo');
+    writeStoredWarning(userId, null);
+    acknowledgedMapRef.current.clear();
     localStorage.removeItem('dacs_last_face_report');
     setToken('');
     setUser(null);
@@ -142,7 +431,7 @@ export function ShieldProvider({ children }) {
     setLastFaceReportState(null);
     setFaceMonitorContext(null);
     disconnectSocket();
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     setUnauthorizedHandler(logout);
@@ -152,35 +441,55 @@ export function ShieldProvider({ children }) {
   const refreshData = useCallback(async () => {
     if (!token) return;
     const isDemoToken = token.startsWith('demo-token-');
-    const [contactsRes, incidentsRes, alertsRes, spamRes] = await Promise.allSettled([
+    const [meRes, healthRes, contactsRes, incidentsRes, alertsRes, spamRes] = await Promise.allSettled([
+      isDemoToken ? Promise.resolve(null) : fetchCurrentUser(),
+      refreshSystemHealth(),
       getContacts(),
       getIncidents(),
       isDemoToken ? Promise.resolve({ data: { alerts: [] } }) : apiClient.get('/alerts'),
       getSpamCallHistory(),
     ]);
 
-    let anyDemo = false;
+    if (meRes.status === 'fulfilled' && meRes.value) {
+      const freshUser = meRes.value;
+      const serializedFresh = JSON.stringify(freshUser);
+      setUser((prev) => (JSON.stringify(prev) === serializedFresh ? prev : freshUser));
+      localStorage.setItem('dacs_user', serializedFresh);
+      setProtectionOn(Boolean(freshUser.protectionEnabled));
+      setPrivacySettings((prev) => ({
+        ...prev,
+        saveTranscripts: freshUser.saveTranscripts !== false,
+        notificationsEnabled: freshUser.notificationsEnabled !== false,
+      }));
+    }
     if (contactsRes.status === 'fulfilled') {
       setContacts(contactsRes.value.contacts || []);
-      if (contactsRes.value.isDemo) anyDemo = true;
     }
     if (incidentsRes.status === 'fulfilled') {
       setIncidents(incidentsRes.value.incidents || []);
-      if (incidentsRes.value.isDemo) anyDemo = true;
     }
     if (alertsRes.status === 'fulfilled' && Array.isArray(alertsRes.value?.data?.alerts)) {
-      setAlerts(alertsRes.value.data.alerts);
+      const fetchedAlerts = alertsRes.value.data.alerts;
+      setAlerts(fetchedAlerts);
+      setActiveWarning((prev) => {
+        if (!prev?.alertId) return prev;
+        const matched = fetchedAlerts.find(
+          (a) => String(a?.id || a?._id || a?.alertId || '') === String(prev.alertId)
+        );
+        if (matched?.acknowledged) {
+          return null;
+        }
+        return prev;
+      });
     }
     if (spamRes.status === 'fulfilled') {
       setSpamCallHistory(spamRes.value.history || []);
     }
-    if (anyDemo) {
-      setIsDemoMode(true);
-    }
-  }, [token]);
+    void healthRes;
+  }, [token, refreshSystemHealth]);
 
   useEffect(() => {
-    if (!token || !user) {
+    if (!token || !userId) {
       disconnectSocket();
       return;
     }
@@ -189,40 +498,63 @@ export function ShieldProvider({ children }) {
 
     // Connect Socket.IO only when not in forced offline demo mode
     if (!token.startsWith('demo-token-')) {
-      const sock = connectSocket(user.id);
+      const sock = connectSocket(userId);
 
       const handleTranscript = (payload) => {
         setTranscriptFeed((prev) => [{ ...payload }, ...prev].slice(0, 30));
       };
       const handleRisk = (payload) => {
-        if (payload?.analysis || payload?.riskScore !== undefined) {
-          setLatestAnalysis(normalizeRiskResult(payload.analysis || payload));
+        if (!payload || (payload.analysis === undefined && payload.riskScore === undefined)) return;
+        try {
+          const normalized = normalizeRiskResult(
+            {
+              ...(payload.analysis || payload),
+              incidentId: payload.incidentId || payload.analysis?.incidentId,
+              sessionId: payload.sessionId || payload.analysis?.sessionId,
+              confidenceScore: payload.confidenceScore ?? payload.analysis?.confidenceScore,
+              evidence: payload.evidence ?? payload.analysis?.evidence,
+            },
+            payload.transcript || ''
+          );
+          setLatestAnalysis(normalized);
+
+          if (normalized.riskLevel === 'HIGH' || normalized.riskLevel === 'MEDIUM') {
+            triggerWarningFromPayload({
+              analysis: normalized,
+              incidentId: payload.incidentId || normalized.incidentId,
+              sessionId: payload.sessionId || normalized.sessionId,
+              source: payload.source || 'live_monitoring',
+              timestamp: payload.timestamp,
+              deduplicated: Boolean(payload.deduplicated),
+              shouldNotify: false,
+            });
+          }
+        } catch {
+          // ignore malformed socket analysis frames safely without crashing dashboard
         }
       };
       const handleAlert = (payload) => {
-        const incomingId = String(payload?.alertId || payload?.id || payload?._id || '');
-        setAlerts((prev) => {
-          if (incomingId && prev.some((a) => String(a?.alertId || a?.id || a?._id || '') === incomingId)) {
-            return prev;
-          }
-          return [payload, ...prev].slice(0, 20);
+        if (!payload) return;
+        triggerWarningFromPayload({
+          analysis: null,
+          alert: payload,
+          incidentId: payload.incidentId || null,
+          sessionId: payload.sessionId || null,
+          source: payload.source || 'live_monitoring',
+          timestamp: payload.timestamp,
+          escalated: Boolean(payload.escalated),
+          shouldNotify: true,
         });
-        setActiveWarning((prev) => {
-          const prevId = String(prev?.alertId || prev?.id || prev?._id || '');
-          if (incomingId && prevId === incomingId) return prev;
-          return payload;
-        });
-        notifyScam({
-          title: payload.title || 'High-Risk Scam Alert',
-          body: `Risk Score ${payload.riskScore}/100`,
-        });
+        refreshData();
       };
 
       sock.on('live-transcript', handleTranscript);
       sock.on('transcript:update', handleTranscript);
       sock.on('risk-alert', handleAlert);
       sock.on('alert:triggered', handleAlert);
+      sock.on('alert:escalated', handleAlert);
       sock.on('risk:update', handleRisk);
+      sock.on('analysis:update', handleRisk);
       sock.on('monitoring-status', (payload) => {
         if (typeof payload?.active === 'boolean') {
           setProtectionOn(payload.active);
@@ -254,7 +586,7 @@ export function ShieldProvider({ children }) {
 
       return () => disconnectSocket();
     }
-  }, [token, user, notifyScam, refreshData]);
+  }, [token, userId, refreshData, triggerWarningFromPayload]);
 
   const saveAuth = useCallback((authData) => {
     localStorage.setItem('dacs_token', authData.token);
@@ -263,7 +595,70 @@ export function ShieldProvider({ children }) {
     setToken(authData.token);
     setUser(authData.user);
     setIsDemoMode(Boolean(authData.isDemo));
+    setProtectionOn(Boolean(authData.user?.protectionEnabled));
+    setPrivacySettings((prev) => ({
+      ...prev,
+      saveTranscripts: authData.user?.saveTranscripts !== false,
+      notificationsEnabled: authData.user?.notificationsEnabled !== false,
+    }));
   }, []);
+
+  const toggleProtection = useCallback(
+    async (nextEnabled) => {
+      setProtectionBusy(true);
+      try {
+        if (!token?.startsWith('demo-token-')) {
+          const res = await updateUserPreferences({ protectionEnabled: nextEnabled });
+          const updatedUser = res.user;
+          setUser(updatedUser);
+          localStorage.setItem('dacs_user', JSON.stringify(updatedUser));
+          setProtectionOn(Boolean(updatedUser.protectionEnabled));
+        } else {
+          setProtectionOn(Boolean(nextEnabled));
+        }
+
+        if (nextEnabled) {
+          await refreshSystemHealth();
+          if (privacySettings.notificationsEnabled && notifPermission === 'default') {
+            await enableNotifications();
+          }
+        } else {
+          micStopperRef.current?.(true);
+          setIsMicActive(false);
+          if (activeSession) {
+            await stopMonitoringSession(activeSession?.id || activeSession?._id).catch(() => {});
+            emitMonitoringStatus({ active: false, sessionId: activeSession?.id });
+            setActiveSession(null);
+          }
+        }
+        return true;
+      } finally {
+        setProtectionBusy(false);
+      }
+    },
+    [
+      token,
+      activeSession,
+      privacySettings.notificationsEnabled,
+      notifPermission,
+      enableNotifications,
+      refreshSystemHealth,
+    ]
+  );
+
+  const updatePrivacyPreferences = useCallback(
+    async (updates) => {
+      setPrivacySettings((prev) => ({ ...prev, ...updates }));
+      if (!token?.startsWith('demo-token-')) {
+        const res = await updateUserPreferences(updates);
+        if (res?.user) {
+          setUser(res.user);
+          localStorage.setItem('dacs_user', JSON.stringify(res.user));
+        }
+      }
+    },
+    [token]
+  );
 
   const startMonitoring = useCallback(
     async (sourceType = 'microphone') => {
@@ -275,79 +670,108 @@ export function ShieldProvider({ children }) {
         deviceInfo: navigator.userAgent.slice(0, 80),
       });
       setActiveSession(res.session);
-      setProtectionOn(true);
-      emitMonitoringStatus({ active: true, sessionId: res.session?.id });
+      const sessionId = res.session?.id || res.session?._id;
+      const sock = getSocket();
+      if (sock?.connected && sessionId) {
+        sock.emit('session:join', { sessionId });
+      }
+      emitMonitoringStatus({ active: true, sessionId });
       return res.session;
     },
     [clearLastFaceReport, isFaceStreamActive]
   );
 
   const stopMonitoring = useCallback(async () => {
-    await stopMonitoringSession(activeSession?.id || activeSession?._id);
-    emitMonitoringStatus({ active: false, sessionId: activeSession?.id });
+    const sid = activeSession?.id || activeSession?._id;
+    await stopMonitoringSession(sid);
+    const sock = getSocket();
+    if (sock?.connected && sid) {
+      sock.emit('session:leave', { sessionId: sid });
+    }
+    emitMonitoringStatus({ active: false, sessionId: sid });
     setActiveSession(null);
-    setProtectionOn(false);
   }, [activeSession]);
+
+  const stopMonitoringFromWarning = useCallback(async () => {
+    micStopperRef.current?.(true);
+    setIsMicActive(false);
+    const sid = activeSession?.id || activeSession?._id || activeWarning?.sessionId;
+    if (sid) {
+      await stopMonitoringSession(sid).catch(() => {});
+      const sock = getSocket();
+      if (sock?.connected) {
+        sock.emit('session:leave', { sessionId: sid });
+      }
+      emitMonitoringStatus({ active: false, sessionId: sid });
+    }
+    setActiveSession(null);
+  }, [activeSession, activeWarning]);
 
   const analyzeText = useCallback(
     async (text, source = 'text_input', overrideFaceContext = null) => {
+      const sessionId = activeSession?.id || activeSession?._id || null;
       const effectiveFaceContext = overrideFaceContext || faceMonitorContext;
       const res = await analyzeConversation(text, {
         source,
-        sessionId: activeSession?.id || activeSession?._id,
+        sessionId,
         faceContext: effectiveFaceContext,
       });
       setLatestAnalysis(res.analysis);
 
-      const newIncident = {
-        id: res.incidentId || `inc-${Date.now()}`,
-        transcript: res.analysis.transcript,
-        riskScore: res.analysis.riskScore,
-        riskLevel: res.analysis.riskLevel,
-        suspiciousPhrases: res.analysis.suspiciousPhrases,
-        explanation: res.analysis.explanation,
-        source: source === 'microphone' ? 'Live Microphone' : 'Text Analysis',
-        createdAt: new Date().toISOString(),
-      };
-
-      if (privacySettings.storeLocalHistory) {
-        saveLocalIncident(newIncident);
-      }
-      setIncidents((prev) => [newIncident, ...prev]);
-
-      if (res.analysis.riskLevel === 'HIGH') {
-        const alertObj = res.alert || {
-          id: `alert-${Date.now()}`,
-          title: 'High-Risk Coercion Pattern Detected',
+      if (res.isDemo && privacySettings.storeLocalHistory) {
+        const localInc = {
+          id: res.incidentId || `inc-${Date.now()}`,
+          transcript: res.analysis.transcript,
           riskScore: res.analysis.riskScore,
           riskLevel: res.analysis.riskLevel,
-          detectedLabels: res.analysis.suspiciousPhrases,
+          confidenceScore: res.analysis.confidenceScore,
+          detectedCategories: res.analysis.detectedCategories,
+          suspiciousPhrases: res.analysis.suspiciousPhrases,
+          explanation: res.analysis.explanation,
+          source: source === 'microphone' ? 'Live Microphone' : 'Text Analysis',
           createdAt: new Date().toISOString(),
         };
-        const incomingId = String(alertObj.alertId || alertObj.id || alertObj._id || '');
-        setAlerts((prev) => {
-          if (incomingId && prev.some((a) => String(a?.alertId || a?.id || a?._id || '') === incomingId)) {
-            return prev;
-          }
-          return [alertObj, ...prev].slice(0, 20);
-        });
-        setActiveWarning((prev) => {
-          const prevId = String(prev?.alertId || prev?.id || prev?._id || '');
-          if (incomingId && prevId === incomingId) return prev;
-          return alertObj;
+        saveLocalIncident(localInc);
+        setIncidents((prev) => [localInc, ...prev]);
+      } else {
+        await refreshData();
+      }
+
+      if (res.analysis.riskLevel === 'HIGH' || res.analysis.riskLevel === 'MEDIUM') {
+        triggerWarningFromPayload({
+          analysis: res.analysis,
+          alert: res.alert || null,
+          incidentId: res.incidentId || res.analysis.incidentId,
+          sessionId,
+          source,
+          deduplicated: Boolean(res.deduplicated),
+          shouldNotify: true,
         });
       }
 
       return res;
     },
-    [activeSession, faceMonitorContext, privacySettings.storeLocalHistory]
+    [
+      activeSession,
+      faceMonitorContext,
+      privacySettings.storeLocalHistory,
+      refreshData,
+      triggerWarningFromPayload,
+    ]
   );
+
+  const updateIncidentItem = useCallback(async (id, payload) => {
+    const updated = await updateIncidentStatus(id, payload);
+    setIncidents((prev) => prev.map((inc) => ((inc.id || inc._id) === id ? updated : inc)));
+    return updated;
+  }, []);
 
   const analyzeAudio = useCallback(
     async (file, fallbackTranscript = '', overrideFaceContext = null) => {
+      const sessionId = activeSession?.id || activeSession?._id || null;
       const effectiveFaceContext = overrideFaceContext || faceMonitorContext;
       const res = await submitAudioForAnalysis(file, {
-        sessionId: activeSession?.id || activeSession?._id,
+        sessionId,
         fallbackTranscript,
         faceContext: effectiveFaceContext,
       });
@@ -355,6 +779,10 @@ export function ShieldProvider({ children }) {
       const normalized = normalizeRiskResult(
         {
           ...(res.analysis || res),
+          incidentId: res.incidentId || res.analysis?.incidentId,
+          sessionId,
+          confidenceScore: res.confidenceScore ?? res.analysis?.confidenceScore,
+          evidence: res.evidence ?? res.analysis?.evidence,
           audioTranscription: res.transcription || null,
           isDemo: false,
         },
@@ -377,37 +805,22 @@ export function ShieldProvider({ children }) {
       }
       setLatestAnalysis(normalized);
 
-      if (normalized.riskLevel === 'HIGH') {
-        const alertObj = res.alert || {
-          id: `alert-${Date.now()}`,
-          title: 'High-Risk Coercion Pattern Detected (Audio)',
-          riskScore: normalized.riskScore,
-          riskLevel: normalized.riskLevel,
-          detectedLabels: normalized.suspiciousPhrases,
-          createdAt: new Date().toISOString(),
-        };
-        const incomingId = String(alertObj.alertId || alertObj.id || alertObj._id || '');
-        setAlerts((prev) => {
-          if (incomingId && prev.some((a) => String(a?.alertId || a?.id || a?._id || '') === incomingId)) {
-            return prev;
-          }
-          return [alertObj, ...prev].slice(0, 20);
-        });
-        setActiveWarning((prev) => {
-          const prevId = String(prev?.alertId || prev?.id || prev?._id || '');
-          if (incomingId && prevId === incomingId) return prev;
-          return alertObj;
-        });
-        notifyScam({
-          title: alertObj.title || 'High-Risk Scam Alert',
-          body: `Risk Score ${alertObj.riskScore}/100`,
+      if (normalized.riskLevel === 'HIGH' || normalized.riskLevel === 'MEDIUM') {
+        triggerWarningFromPayload({
+          analysis: normalized,
+          alert: res.alert || null,
+          incidentId: res.incidentId || normalized.incidentId,
+          sessionId,
+          source: 'audio_upload',
+          deduplicated: Boolean(res.deduplicated),
+          shouldNotify: true,
         });
       }
 
       await refreshData();
       return { ...res, analysis: normalized };
     },
-    [activeSession, faceMonitorContext, notifyScam, refreshData]
+    [activeSession, faceMonitorContext, refreshData, triggerWarningFromPayload]
   );
 
   const addContactItem = useCallback(async (payload) => {
@@ -524,6 +937,18 @@ export function ShieldProvider({ children }) {
   const suspiciousCount = incidents.filter(
     (inc) => String(inc.riskLevel).toUpperCase() !== 'LOW'
   ).length;
+  const highRiskCount = incidents.filter((inc) => String(inc.riskLevel).toUpperCase() === 'HIGH').length;
+  const mediumRiskCount = incidents.filter((inc) => String(inc.riskLevel).toUpperCase() === 'MEDIUM').length;
+  const lowRiskCount = incidents.filter((inc) => String(inc.riskLevel).toUpperCase() === 'LOW').length;
+
+  const protectionStatus =
+    systemHealth.checked && (!systemHealth.backendReachable || !systemHealth.aiServiceReachable)
+      ? 'Service Unavailable'
+      : !protectionOn
+      ? 'Protection Disabled'
+      : notifPermission === 'denied'
+      ? 'Permission Required'
+      : 'Protection Active';
 
   const totalCallsChecked = spamCallHistory.length;
   const spamCallsDetected = spamCallHistory.filter((c) => c.category === 'Spam').length;
@@ -539,7 +964,17 @@ export function ShieldProvider({ children }) {
         user,
         isDemoMode,
         protectionOn,
+        protectionBusy,
+        protectionStatus,
+        systemHealth,
+        refreshSystemHealth,
+        toggleProtection,
+        updatePrivacyPreferences,
+        registerMicStopper,
+        updateIncidentItem,
         activeSession,
+        isMicActive,
+        setIsMicActive,
         latestAnalysis,
         transcriptFeed,
         alerts,
@@ -547,6 +982,9 @@ export function ShieldProvider({ children }) {
         incidents,
         analyzedCount: incidents.length,
         suspiciousCount,
+        highRiskCount,
+        mediumRiskCount,
+        lowRiskCount,
         spamCallHistory,
         activeSpamAlert,
         spamSoundEnabled,
@@ -561,6 +999,8 @@ export function ShieldProvider({ children }) {
         dismissSpamAlert,
         activeWarning,
         setActiveWarning,
+        acknowledgeWarning,
+        stopMonitoringFromWarning,
         lastFaceReport,
         updateLastFaceReport,
         clearLastFaceReport,

@@ -20,7 +20,19 @@ const incidentSchema = new mongoose.Schema(
     transcript: { type: String, required: true },
     riskScore: { type: Number, required: true, min: 0, max: 100 },
     riskLevel: { type: String, enum: ['Low', 'Medium', 'High'], required: true },
+    confidenceScore: { type: Number, min: 0, max: 1, default: null },
     detectedCategories: [detectedCategorySchema],
+    evidence: { type: [String], default: [] },
+    explanation: { type: String, default: '' },
+    summary: { type: String, default: '' },
+    overallAssessment: { type: String, default: '' },
+    transcriptionMode: { type: String, default: '' },
+    status: {
+      type: String,
+      enum: ['flagged', 'reviewed', 'reported', 'safe'],
+      default: 'flagged'
+    },
+    contentHash: { type: String, default: '', index: true },
     recommendedActions: [String],
     callerInfo: { type: String, default: '' },
     platform: { type: String, default: '' },
@@ -37,5 +49,9 @@ const incidentSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+incidentSchema.index({ userId: 1, createdAt: -1 });
+incidentSchema.index({ userId: 1, sessionId: 1, createdAt: -1 });
+incidentSchema.index({ userId: 1, contentHash: 1, createdAt: -1 });
 
 export const Incident = mongoose.models.Incident || mongoose.model('Incident', incidentSchema);

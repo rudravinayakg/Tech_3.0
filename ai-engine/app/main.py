@@ -19,7 +19,7 @@ app = FastAPI(
 )
 
 origins = [
-    o.strip()
+    o.strip().rstrip("/")
     for o in os.getenv("CORS_ORIGINS", "http://localhost:5000,http://localhost:5173").split(",")
     if o.strip()
 ]

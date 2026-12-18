@@ -1,8 +1,9 @@
 import http from 'http';
 import dotenv from 'dotenv';
 import { Server } from 'socket.io';
-import { createApp } from './app.js';
+import { buildCorsOriginChecker, createApp } from './app.js';
 import { connectDatabase } from './config/db.js';
+import { getJwtSecret } from './middleware/authMiddleware.js';
 import { registerSocketHandlers } from './sockets/socketHandler.js';
 
 dotenv.config();
@@ -10,27 +11,14 @@ dotenv.config();
 const PORT = process.env.PORT || 5000;
 
 async function startServer() {
+  getJwtSecret();
   await connectDatabase();
   const app = createApp();
   const server = http.createServer(app);
 
-  const configuredOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
   const io = new Server(server, {
     cors: {
-      origin: (origin, callback) => {
-        if (!origin || configuredOrigins.includes(origin)) return callback(null, true);
-        if (
-          process.env.NODE_ENV !== 'production' &&
-          /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)
-        ) {
-          return callback(null, true);
-        }
-        return callback(new Error('Origin not allowed'));
-      },
+      origin: buildCorsOriginChecker(),
       methods: ['GET', 'POST', 'PATCH', 'DELETE'],
       credentials: true
     }
@@ -38,8 +26,8 @@ async function startServer() {
 
   registerSocketHandlers(io);
 
-  server.listen(PORT, () => {
-    console.log(`[Backend] Coercion Shield server listening on http://localhost:${PORT}`);
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Backend] Coercion Shield server listening on port ${PORT}`);
   });
 }
 

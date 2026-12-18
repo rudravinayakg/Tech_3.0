@@ -50,7 +50,7 @@ apiClient.interceptors.response.use(
       error.response?.data?.detail ||
       error.response?.data?.message ||
       (error.code === 'ECONNABORTED' || !error.response
-        ? 'Backend server unreachable. Running in local demo mode.'
+        ? 'Unable to reach the backend server. Please verify the service is running and check your network.'
         : `Request failed (${status})`);
     const normalized = new Error(message);
     normalized.status = status;

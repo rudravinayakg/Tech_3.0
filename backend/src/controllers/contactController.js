@@ -1,10 +1,18 @@
 import crypto from 'crypto';
 import { dataStore } from '../services/dataStore.js';
 
+function sanitizeContact(contact) {
+  if (!contact) return null;
+  const { verificationOtp, verificationToken, ...safe } = contact;
+  void verificationOtp;
+  void verificationToken;
+  return safe;
+}
+
 export async function listContacts(req, res, next) {
   try {
     const contacts = await dataStore.listContacts(req.user.id);
-    return res.json({ contacts });
+    return res.json({ contacts: contacts.map(sanitizeContact) });
   } catch (err) {
     return next(err);
   }
@@ -24,7 +32,7 @@ export async function addContact(req, res, next) {
       email: String(email || '').trim(),
       notificationPreferences
     });
-    return res.status(201).json({ contact });
+    return res.status(201).json({ contact: sanitizeContact(contact) });
   } catch (err) {
     return next(err);
   }
@@ -54,7 +62,7 @@ export async function updateContact(req, res, next) {
     if (!contact) {
       return res.status(404).json({ error: 'Contact not found.' });
     }
-    return res.json({ contact });
+    return res.json({ contact: sanitizeContact(contact) });
   } catch (err) {
     return next(err);
   }
@@ -82,12 +90,16 @@ export async function sendContactVerification(req, res, next) {
       }
     });
 
+    const showOtpPreview =
+      process.env.NODE_ENV !== 'production' || process.env.EXPOSE_DEMO_OTP === 'true';
+
     return res.json({
       status: 'verification_sent',
       contactId: String(existing.id || existing._id),
-      otpPreview: otp,
-      verificationToken: token,
-      note: 'In production, deliver OTP via SMS and verificationToken via link.'
+      ...(showOtpPreview ? { otpPreview: otp, verificationToken: token } : {}),
+      note: showOtpPreview
+        ? 'Development/demo OTP preview enabled.'
+        : 'Verification code generated; configure an SMS/email gateway for external delivery.'
     });
   } catch (err) {
     return next(err);
@@ -128,7 +140,7 @@ export async function verifyContact(req, res, next) {
       }
     });
 
-    return res.json({ verified: true, contact: updated });
+    return res.json({ verified: true, contact: sanitizeContact(updated) });
   } catch (err) {
     return next(err);
   }
