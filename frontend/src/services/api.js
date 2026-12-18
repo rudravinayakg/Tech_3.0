@@ -53,11 +53,18 @@ export const apiClient = axios.create({
   },
 });
 
-// Attach Bearer token from localStorage if present
+// Attach Bearer token from localStorage if present, and let browser set multipart boundary for FormData
 apiClient.interceptors.request.use((config) => {
   const token = localStorage.getItem('dacs_token');
   if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    if (typeof config.headers.delete === 'function') {
+      config.headers.delete('Content-Type');
+    } else {
+      delete config.headers['Content-Type'];
+    }
   }
   return config;
 });
