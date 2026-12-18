@@ -11,6 +11,9 @@ OverallAssessment = Literal["normal", "uncertain", "suspicious", "safe", "ambigu
 class AnalyzeTextRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=50000)
     source: str = Field(default="text_input", max_length=64)
+    faceRiskScore: Optional[int] = Field(default=None, ge=0, le=100)
+    emblemRiskScore: Optional[int] = Field(default=None, ge=0, le=100)
+    faceReasons: List[str] = Field(default_factory=list)
 
 
 class SentenceReference(BaseModel):
@@ -73,6 +76,7 @@ class AnalyzeTextResponse(BaseModel):
     recommendations: List[str] = Field(default_factory=list)
     nlp_prediction: Dict[str, Any] = Field(default_factory=dict)
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    faceAuthenticity: Optional[Dict[str, Any]] = None
 
 
 class TranscribeResponse(BaseModel):

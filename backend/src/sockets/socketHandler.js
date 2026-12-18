@@ -41,12 +41,16 @@ export function registerSocketHandlers(io) {
       }
     });
 
-    socket.on('analysis:update', async ({ sessionId, text, source = 'live_call' } = {}) => {
+    socket.on('analysis:update', async ({ sessionId, text, source = 'live_call', faceRiskScore, emblemRiskScore, faceReasons } = {}) => {
       try {
         if (!text || !String(text).trim()) {
           return;
         }
-        const analysis = await analyzeTextWithAI(String(text).trim(), source);
+        const hasVisual =
+          (faceRiskScore !== undefined && faceRiskScore !== null) ||
+          (emblemRiskScore !== undefined && emblemRiskScore !== null);
+        const faceContext = hasVisual ? { faceRiskScore, emblemRiskScore, faceReasons } : null;
+        const analysis = await analyzeTextWithAI(String(text).trim(), source, faceContext);
         const threatLabels = (analysis.detectedCategories || []).map((c) => c.label);
         const severityTier = getRiskTier(analysis.riskScore);
         const timestamp = new Date().toISOString();

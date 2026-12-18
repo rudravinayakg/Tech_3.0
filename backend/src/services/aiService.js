@@ -157,13 +157,57 @@ async function parseAiError(response, fallbackMessage) {
   return err;
 }
 
-export async function analyzeTextWithAI(text, source = 'text_input') {
+function applyFaceFusion(result, faceContext) {
+  if (
+    !faceContext ||
+    ((faceContext.faceRiskScore === undefined || faceContext.faceRiskScore === null) &&
+      (faceContext.emblemRiskScore === undefined || faceContext.emblemRiskScore === null))
+  ) {
+    return result;
+  }
+  const faceScore = Math.max(0, Math.min(100, Number(faceContext.faceRiskScore || 0)));
+  const emblemScore = Math.max(0, Math.min(100, Number(faceContext.emblemRiskScore || 0)));
+  const combinedVisualScore = Math.max(faceScore, emblemScore);
+  const faceReasons = Array.isArray(faceContext.faceReasons) ? faceContext.faceReasons : [];
+  const baseScore = Math.max(0, Math.min(100, Number(result.riskScore || 0)));
+
+  if (baseScore < 30) {
+    return {
+      ...result,
+      faceAuthenticity: { faceRiskScore: faceScore, emblemRiskScore: emblemScore, applied: false, reasons: [] }
+    };
+  }
+
+  const fusedScore = Math.min(100, baseScore + Math.round(combinedVisualScore * 0.18));
+  const riskLevel = fusedScore >= 65 ? 'High' : fusedScore >= 30 ? 'Medium' : 'Low';
+  return {
+    ...result,
+    riskScore: fusedScore,
+    riskLevel,
+    faceAuthenticity: { faceRiskScore: faceScore, emblemRiskScore: emblemScore, applied: true, reasons: faceReasons }
+  };
+}
+
+export async function analyzeTextWithAI(text, source = 'text_input', faceContext = null) {
   const aiUrl = `${getAiUrl()}/ai/analyze`;
+  const payload = { text, source };
+  if (faceContext) {
+    if (faceContext.faceRiskScore !== undefined && faceContext.faceRiskScore !== null) {
+      payload.faceRiskScore = faceContext.faceRiskScore;
+    }
+    if (faceContext.emblemRiskScore !== undefined && faceContext.emblemRiskScore !== null) {
+      payload.emblemRiskScore = faceContext.emblemRiskScore;
+    }
+    if (Array.isArray(faceContext.faceReasons)) {
+      payload.faceReasons = faceContext.faceReasons;
+    }
+  }
+
   try {
     const response = await fetch(aiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, source }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000)
     });
 
@@ -183,7 +227,7 @@ export async function analyzeTextWithAI(text, source = 'text_input') {
       throw err;
     }
     console.warn(`[AI] FastAPI unavailable (${err.message}). Using local mock AI fallback.`);
-    return localMockAnalyze(text);
+    return applyFaceFusion(localMockAnalyze(text), faceContext);
   }
 }
 

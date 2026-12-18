@@ -150,6 +150,45 @@ export default function RiskCard({ analysis }) {
         )}
       </div>
 
+      {/* Face Movement, Expression & Video Authenticity Signals (when present) */}
+      {analysis.faceAuthenticity && (
+        <div className="risk-section">
+          <div className="section-label">
+            Face Movement &amp; Expression Check (Face Risk: {analysis.faceAuthenticity.faceRiskScore ?? 0}/100
+            {analysis.faceAuthenticity.emblemRiskScore
+              ? ` • Emblem/Backdrop: ${analysis.faceAuthenticity.emblemRiskScore}/100`
+              : ''}
+            {!analysis.faceAuthenticity.applied ? ' • Not fused (no scam language)' : ' • Fused (+18% weight)'}
+            )
+          </div>
+          {(analysis.faceAuthenticity.movementLevel || analysis.faceAuthenticity.expressionState) && (
+            <div className="phrase-list" style={{ marginBottom: '0.5rem' }}>
+              {analysis.faceAuthenticity.movementLevel && (
+                <span className="phrase-chip chip-low">
+                  Movement: {analysis.faceAuthenticity.movementLevel}
+                </span>
+              )}
+              {analysis.faceAuthenticity.expressionState && (
+                <span className="phrase-chip chip-low">
+                  Expression: {analysis.faceAuthenticity.expressionState}
+                </span>
+              )}
+            </div>
+          )}
+          {(analysis.faceAuthenticity.reasons?.length > 0 ||
+            analysis.faceAuthenticity.observedReasons?.length > 0) && (
+            <ul className="recommendation-list">
+              {(analysis.faceAuthenticity.reasons?.length > 0
+                ? analysis.faceAuthenticity.reasons
+                : analysis.faceAuthenticity.observedReasons
+              ).map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Explanation & Contextual Summary */}
       <div className="risk-section">
         <div className="section-label">Reason for Warning</div>

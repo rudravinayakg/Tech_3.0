@@ -47,6 +47,7 @@ export function ShieldProvider({ children }) {
   const [activeSpamAlert, setActiveSpamAlert] = useState(null);
   const [spamSoundEnabled, setSpamSoundEnabled] = useState(false);
   const [activeWarning, setActiveWarning] = useState(null);
+  const [faceMonitorContext, setFaceMonitorContext] = useState(null);
   const [privacySettings, setPrivacySettings] = useState({
     storeLocalHistory: true,
     requireEmergencyConfirm: true,
@@ -210,10 +211,12 @@ export function ShieldProvider({ children }) {
   }, [activeSession]);
 
   const analyzeText = useCallback(
-    async (text, source = 'text_input') => {
+    async (text, source = 'text_input', overrideFaceContext = null) => {
+      const effectiveFaceContext = overrideFaceContext || faceMonitorContext;
       const res = await analyzeConversation(text, {
         source,
         sessionId: activeSession?.id || activeSession?._id,
+        faceContext: effectiveFaceContext,
       });
       setLatestAnalysis(res.analysis);
 
@@ -258,14 +261,16 @@ export function ShieldProvider({ children }) {
 
       return res;
     },
-    [activeSession, privacySettings.storeLocalHistory]
+    [activeSession, faceMonitorContext, privacySettings.storeLocalHistory]
   );
 
   const analyzeAudio = useCallback(
-    async (file, fallbackTranscript = '') => {
+    async (file, fallbackTranscript = '', overrideFaceContext = null) => {
+      const effectiveFaceContext = overrideFaceContext || faceMonitorContext;
       const res = await submitAudioForAnalysis(file, {
         sessionId: activeSession?.id || activeSession?._id,
         fallbackTranscript,
+        faceContext: effectiveFaceContext,
       });
       const transcriptText = res.transcription?.transcript || fallbackTranscript;
       const normalized = normalizeRiskResult(
@@ -276,6 +281,21 @@ export function ShieldProvider({ children }) {
         },
         transcriptText
       );
+      if (effectiveFaceContext && (effectiveFaceContext.movementLevel || effectiveFaceContext.expressionState)) {
+        normalized.faceAuthenticity = {
+          ...(normalized.faceAuthenticity || {
+            faceRiskScore: Math.round(Number(effectiveFaceContext.faceRiskScore || 0)),
+            emblemRiskScore: Math.round(Number(effectiveFaceContext.emblemRiskScore || 0)),
+            applied: false,
+            reasons: [],
+          }),
+          movementLevel: effectiveFaceContext.movementLevel || '',
+          expressionState: effectiveFaceContext.expressionState || '',
+          observedReasons: Array.isArray(effectiveFaceContext.faceReasons)
+            ? effectiveFaceContext.faceReasons
+            : [],
+        };
+      }
       setLatestAnalysis(normalized);
 
       if (normalized.riskLevel === 'HIGH') {
@@ -308,7 +328,7 @@ export function ShieldProvider({ children }) {
       await refreshData();
       return { ...res, analysis: normalized };
     },
-    [activeSession, notifyScam, refreshData]
+    [activeSession, faceMonitorContext, notifyScam, refreshData]
   );
 
   const addContactItem = useCallback(async (payload) => {
@@ -453,6 +473,8 @@ export function ShieldProvider({ children }) {
         dismissSpamAlert,
         activeWarning,
         setActiveWarning,
+        faceMonitorContext,
+        setFaceMonitorContext,
         notifPermission,
         enableNotifications,
         privacySettings,
