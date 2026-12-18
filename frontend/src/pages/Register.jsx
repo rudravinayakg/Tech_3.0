@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Shield, Eye, EyeOff, Lock, Mail, User, Phone, ArrowRight, Sparkles } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
-import { createDemoSession, registerUser } from '../services/authService';
+import { createDemoSession, IS_DEMO_DEPLOYMENT, registerUser } from '../services/authService';
 
 export default function Register() {
   const { saveAuth } = useShield();
@@ -28,6 +28,10 @@ export default function Register() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (IS_DEMO_DEPLOYMENT) {
+      setError('Account creation is unavailable in this preview. Use Demo Login to continue.');
+      return;
+    }
     const validationErr = validate();
     if (validationErr) {
       setError(validationErr);
@@ -88,8 +92,17 @@ export default function Register() {
 
           <h2 style={{ margin: '0 0 0.35rem' }}>Create Citizen Account</h2>
           <p className="muted" style={{ marginTop: 0, marginBottom: '1.25rem' }}>
-            Set up your Digital Arrest &amp; Coercion Shield profile.
+            {IS_DEMO_DEPLOYMENT
+              ? 'Create a citizen account to configure your protection profile.'
+              : 'Set up your Digital Arrest &amp; Coercion Shield profile.'}
           </p>
+
+          {IS_DEMO_DEPLOYMENT && (
+            <div className="alert-inline alert-info">
+              Account creation is unavailable here. Details entered below are not sent or saved;
+              use Demo Login to explore the preview.
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} noValidate>
             <div className="field-group">
@@ -165,7 +178,11 @@ export default function Register() {
 
             {error && <div className="alert-inline alert-error">{error}</div>}
 
-            <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+            <button
+              type="submit"
+              className="btn btn-primary btn-full"
+              disabled={loading || IS_DEMO_DEPLOYMENT}
+            >
               {loading ? 'Creating Account...' : 'Create Account'}
               <ArrowRight size={17} />
             </button>

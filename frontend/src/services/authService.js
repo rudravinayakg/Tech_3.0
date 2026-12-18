@@ -1,5 +1,7 @@
 import apiClient from './api';
 
+export const IS_DEMO_DEPLOYMENT = import.meta.env.VITE_DEMO_MODE === 'true';
+
 /**
  * Authentication Service
  *
@@ -12,51 +14,33 @@ import apiClient from './api';
  */
 
 export async function loginUser({ email, password }) {
-  try {
-    const { data } = await apiClient.post('/auth/login', { email, password });
-    return { ...data, isDemo: false };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
-    // Demo fallback when backend is not running
-    const nameFromEmail = email.split('@')[0].replace(/[._-]/g, ' ');
-    const displayName =
-      nameFromEmail.charAt(0).toUpperCase() + nameFromEmail.slice(1) || 'Citizen User';
-    return {
-      token: `demo-token-${Date.now()}`,
-      user: {
-        id: 'demo-user-1',
-        name: displayName,
-        email,
-        role: 'Citizen',
-      },
-      isDemo: true,
-    };
-  }
+  const { data } = await apiClient.post('/auth/login', { email, password });
+  return { ...data, isDemo: false };
 }
 
 export async function registerUser({ name, email, password, phone }) {
-  try {
-    const { data } = await apiClient.post('/auth/register', {
-      name,
-      email,
-      password,
-      phone,
-    });
-    return { ...data, isDemo: false };
-  } catch (err) {
-    if (!err.isNetworkError) throw err;
-    return {
-      token: `demo-token-${Date.now()}`,
-      user: {
-        id: `demo-user-${Date.now()}`,
-        name: name.trim(),
-        email: email.trim(),
-        phone: phone?.trim() || '',
-        role: 'Citizen',
-      },
-      isDemo: true,
-    };
-  }
+  const { data } = await apiClient.post('/auth/register', {
+    name,
+    email,
+    password,
+    phone,
+  });
+  return { ...data, isDemo: false };
+}
+
+export async function fetchCurrentUser() {
+  const { data } = await apiClient.get('/auth/me');
+  return data.user;
+}
+
+export async function updateUserPreferences(preferences) {
+  const { data } = await apiClient.patch('/auth/preferences', preferences);
+  return data;
+}
+
+export async function fetchSystemHealth() {
+  const { data } = await apiClient.get('/health', { timeout: 3000 });
+  return data;
 }
 
 export function createDemoSession() {

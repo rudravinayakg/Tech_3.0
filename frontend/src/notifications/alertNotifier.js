@@ -18,7 +18,7 @@ export function triggerScamBrowserNotification({ title, body }) {
   try {
     new Notification(title || 'WARNING: POSSIBLE DIGITAL ARREST SCAM', {
       body: body || 'Suspicious coercion or impersonation detected. Do not transfer money.',
-      icon: '/icons/icon-192.png',
+      icon: `${import.meta.env.BASE_URL}icons/icon-192.png`,
       tag: 'coercion-shield-alert',
       requireInteraction: true
     });

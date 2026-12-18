@@ -3,9 +3,18 @@ import { Menu, ShieldCheck, ShieldAlert, Radio, Bell } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
 
 export default function Header({ title, onOpenMenu }) {
-  const { protectionOn, isDemoMode, latestAnalysis, spamCallsDetected } = useShield();
+  const { protectionStatus, isDemoMode, latestAnalysis, spamCallsDetected } = useShield();
   const navigate = useNavigate();
   const isHighRisk = latestAnalysis?.riskLevel === 'HIGH';
+
+  const statusPillClass =
+    protectionStatus === 'Service Unavailable' || isHighRisk
+      ? 'pill-active'
+      : protectionStatus === 'Protection Active'
+      ? 'pill-safe'
+      : protectionStatus === 'Permission Required'
+      ? 'pill-info'
+      : 'pill-idle';
 
   return (
     <header className="top-header">
@@ -28,7 +37,7 @@ export default function Header({ title, onOpenMenu }) {
           type="button"
           className="bell-notif-btn"
           onClick={() => navigate('/spam-calls')}
-          title="View Spam Call Alerts"
+          title="Caller Risk Demo History"
           aria-label={`Spam call alerts: ${spamCallsDetected}`}
         >
           <Bell size={18} />
@@ -41,21 +50,21 @@ export default function Header({ title, onOpenMenu }) {
           </span>
         )}
 
-        <span className={`pill ${protectionOn || isHighRisk ? 'pill-active' : 'pill-safe'}`}>
-          {protectionOn ? (
-            <>
-              <Radio size={14} className="pulse-icon" />
-              Mic Monitoring ON
-            </>
-          ) : isHighRisk ? (
+        <span className={`pill ${statusPillClass}`}>
+          {isHighRisk ? (
             <>
               <ShieldAlert size={14} />
               Last Check: High Risk
             </>
+          ) : protectionStatus === 'Protection Active' ? (
+            <>
+              <Radio size={14} className="pulse-icon" />
+              Protection Active
+            </>
           ) : (
             <>
               <ShieldCheck size={14} />
-              Shield Active
+              {protectionStatus}
             </>
           )}
         </span>

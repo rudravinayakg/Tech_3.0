@@ -15,7 +15,21 @@ const storage = multer.diskStorage({
   }
 });
 
+const ALLOWED_AUDIO_EXTS = new Set(['.wav', '.mp3', '.webm', '.m4a', '.ogg', '.flac', '.aac', '.opus']);
+
+function audioFileFilter(_req, file, cb) {
+  const mime = String(file.mimetype || '').toLowerCase();
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  if (mime.startsWith('audio/') || mime === 'video/webm' || ALLOWED_AUDIO_EXTS.has(ext)) {
+    return cb(null, true);
+  }
+  const err = new Error('Unsupported file format. Please upload an audio recording (.wav, .mp3, .webm, .m4a, .ogg).');
+  err.status = 400;
+  return cb(err);
+}
+
 export const uploadAudio = multer({
   storage,
-  limits: { fileSize: 25 * 1024 * 1024 }
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: audioFileFilter
 });

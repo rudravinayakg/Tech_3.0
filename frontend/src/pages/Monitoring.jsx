@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Mic,
@@ -12,9 +12,16 @@ import {
   ArrowRight,
   Upload,
   FileAudio,
+  Power,
+  Video,
+  VideoOff,
+  Monitor,
+  ScanFace,
 } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
 import { useMicrophone } from '../hooks/useMicrophone';
+import { useFaceMonitor } from '../hooks/useFaceMonitor';
+import { getSocket } from '../services/socketService';
 
 const SAMPLE_CONVERSATIONS = [
   {
@@ -35,18 +42,120 @@ const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 
 export default function Monitoring() {
   const navigate = useNavigate();
-  const { startMonitoring, stopMonitoring, analyzeText, analyzeAudio, latestAnalysis } = useShield();
+  const {
+    protectionOn,
+    protectionStatus,
+    toggleProtection,
+    registerMicStopper,
+    setIsMicActive,
+    activeSession,
+    startMonitoring,
+    stopMonitoring,
+    analyzeText,
+    analyzeAudio,
+    latestAnalysis,
+    lastFaceReport,
+    updateLastFaceReport,
+    clearLastFaceReport,
+    setIsFaceStreamActive,
+    triggerFaceSuspicionAlert,
+    triggerEmergencyAlert,
+    contacts,
+    setFaceMonitorContext,
+  } = useShield();
 
   const [manualText, setManualText] = useState('');
   const [selectedAudioFile, setSelectedAudioFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [audioBusy, setAudioBusy] = useState(false);
+  const [emergencyBusy, setEmergencyBusy] = useState(false);
+  const [emergencyNotice, setEmergencyNotice] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
+  const [fuseFaceSignals, setFuseFaceSignals] = useState(true);
   const fileInputRef = useRef(null);
+  const videoFileInputRef = useRef(null);
+
+  const {
+    videoRef,
+    overlayCanvasRef,
+    isActive: isFaceActive,
+    sourceMode: faceSourceMode,
+    error: faceError,
+    metrics: faceMetrics,
+    startWebcam,
+    startScreenShare,
+    startVideoFile,
+    stopFaceMonitor,
+  } = useFaceMonitor({
+    persistedReport: lastFaceReport,
+    onPersistReport: updateLastFaceReport,
+    onClearReport: clearLastFaceReport,
+    onSuspicionAlert: triggerFaceSuspicionAlert,
+    onActiveChange: setIsFaceStreamActive,
+  });
+
+  const hasSavedFaceData = !isFaceActive && faceMetrics.windowFrames > 0;
+  const hasFaceSuspicion =
+    faceMetrics.reasonTags.length > 0 || faceMetrics.faceRiskScore >= 25;
+
+  useEffect(() => {
+    if ((isFaceActive || hasSavedFaceData) && fuseFaceSignals && faceMetrics.faceDetected) {
+      setFaceMonitorContext({
+        faceRiskScore: faceMetrics.faceRiskScore,
+        faceReasons: faceMetrics.humanReasons,
+        movementLevel: faceMetrics.movementLevel,
+        expressionState: faceMetrics.expressionState,
+      });
+    } else {
+      setFaceMonitorContext(null);
+    }
+  }, [
+    isFaceActive,
+    hasSavedFaceData,
+    fuseFaceSignals,
+    faceMetrics.faceDetected,
+    faceMetrics.faceRiskScore,
+    faceMetrics.humanReasons,
+    faceMetrics.movementLevel,
+    faceMetrics.expressionState,
+    setFaceMonitorContext,
+  ]);
+
+  const handleVideoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEmergencyNotice('');
+    await startVideoFile(file);
+  };
+
+  const handleSendFaceEmergencyAlert = async () => {
+    if (contacts.length === 0) {
+      navigate('/contacts');
+      return;
+    }
+    setEmergencyBusy(true);
+    setEmergencyNotice('');
+    try {
+      const tagsText = faceMetrics.reasonTags.join(', ') || 'Visual anomaly';
+      const customMessage = `EMERGENCY: Suspicious caller face/expression detected (${tagsText}, Risk ${faceMetrics.faceRiskScore}/100, Expression: ${faceMetrics.expressionState}, Movement: ${faceMetrics.movementLevel}). Please check on me immediately.`;
+      await triggerEmergencyAlert({
+        userConfirmed: true,
+        customMessage,
+        includeSummary: true,
+      });
+      setEmergencyNotice(
+        `Emergency alert sent to ${contacts.length} trusted contact${contacts.length > 1 ? 's' : ''}.`
+      );
+    } catch (err) {
+      setEmergencyNotice(err?.message || 'Could not send emergency alert. Open Trusted Contacts to notify manually.');
+    } finally {
+      setEmergencyBusy(false);
+    }
+  };
 
   const handleRecordedAudioReady = async (file, spokenText) => {
-    if (!file || file.size === 0) return;
+    if (!file || file.size === 0 || !protectionOn) return;
     setError('');
     setAudioBusy(true);
     setStatusMsg('Transcribing and analyzing recorded audio...');
@@ -56,14 +165,37 @@ export default function Monitoring() {
       if (transcribedText) {
         setManualText(transcribedText);
       }
+      const sttMode = String(res.transcription?.mode || '');
+      const isWhisperStt = sttMode.includes('whisper');
       setStatusMsg(
-        `Recording analyzed (${res.transcription?.mode === 'whisper' ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+        `Recording analyzed (${isWhisperStt ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
       );
     } catch (err) {
-      setError(err.message || 'Could not transcribe or analyze the recorded audio.');
-      setStatusMsg('');
+      if (err?.status === 422 && !spokenText?.trim()) {
+        setStatusMsg('Monitoring stopped — no clear speech was captured from the microphone.');
+      } else {
+        setError(err.message || 'Could not transcribe or analyze the recorded audio.');
+        setStatusMsg('');
+      }
     } finally {
       setAudioBusy(false);
+    }
+  };
+
+  const handleSpokenChunk = (chunkText) => {
+    if (!protectionOn || !chunkText || chunkText.trim().length < 6) return;
+    const sock = getSocket();
+    if (sock?.connected) {
+      const payload = {
+        sessionId: activeSession?.id || activeSession?._id || null,
+        text: chunkText.trim(),
+        source: 'microphone_live_chunk',
+      };
+      if (fuseFaceSignals && faceMetrics.faceDetected) {
+        payload.faceRiskScore = faceMetrics.faceRiskScore;
+        payload.faceReasons = faceMetrics.humanReasons;
+      }
+      sock.emit('analysis:update', payload);
     }
   };
 
@@ -78,12 +210,23 @@ export default function Monitoring() {
     stopRecording,
     clearLiveSpeechText,
   } = useMicrophone({
+    onTranscriptChunk: handleSpokenChunk,
     onAudioReady: handleRecordedAudioReady,
+    onRecordingChange: setIsMicActive,
   });
+
+  useEffect(() => {
+    registerMicStopper(stopRecording);
+    return () => registerMicStopper(null);
+  }, [registerMicStopper, stopRecording]);
 
   const handleStartMonitoring = async () => {
     setError('');
     setStatusMsg('');
+    if (!protectionOn) {
+      setError('Turn Protection ON first to start automatic live microphone monitoring.');
+      return;
+    }
     const granted = await startRecording();
     if (granted) {
       await startMonitoring('microphone').catch(() => {});
@@ -131,8 +274,10 @@ export default function Monitoring() {
       if (transcribedText) {
         setManualText(transcribedText);
       }
+      const sttMode = String(res.transcription?.mode || '');
+      const isWhisperStt = sttMode.includes('whisper');
       setStatusMsg(
-        `Audio analyzed (${res.transcription?.mode === 'whisper' ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+        `Audio analyzed (${isWhisperStt ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
       );
     } catch (err) {
       setError(err.message || 'Audio transcription or analysis failed.');
@@ -236,7 +381,16 @@ export default function Monitoring() {
           </div>
 
           <div className="row-actions">
-            {!isRecording ? (
+            {!protectionOn ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => toggleProtection(true)}
+              >
+                <Power size={17} />
+                Turn Protection ON ({protectionStatus})
+              </button>
+            ) : !isRecording ? (
               <button type="button" className="btn btn-primary" onClick={handleStartMonitoring}>
                 <Mic size={17} />
                 Start Monitoring
@@ -371,6 +525,233 @@ export default function Monitoring() {
               </button>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Face Movement & Expression Monitor Card */}
+      <div className="card">
+        <div className="card-header-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <ScanFace size={20} style={{ color: 'var(--royal)' }} />
+            <h3 style={{ margin: 0 }}>Face Movement &amp; Expression Check</h3>
+          </div>
+          <span className={`pill ${isFaceActive ? 'pill-active' : hasSavedFaceData ? 'pill-saved' : 'pill-idle'}`}>
+            {isFaceActive ? (
+              <>
+                <Video size={14} className="pulse-icon" />
+                {faceSourceMode === 'screen'
+                  ? 'Call Screen Active'
+                  : faceSourceMode === 'video_file'
+                  ? 'Video File Active'
+                  : 'Camera Active'}
+              </>
+            ) : hasSavedFaceData ? (
+              <>
+                <CheckCircle2 size={14} />
+                Saved Until Next Call
+              </>
+            ) : (
+              <>
+                <VideoOff size={14} />
+                Video Inactive
+              </>
+            )}
+          </span>
+        </div>
+
+        <p className="muted" style={{ marginTop: 0 }}>
+          Monitors live head movements, blink activity, and facial expressions (neutral, speaking,
+          tense/furrowed, smiling, or frozen/static) on your webcam, shared call window, or a video clip.
+        </p>
+
+        <div className="row-actions" style={{ marginBottom: '0.9rem' }}>
+          <button type="button" className="btn btn-primary" onClick={startWebcam}>
+            <Video size={16} />
+            Start Webcam
+          </button>
+          <button type="button" className="btn btn-outline" onClick={startScreenShare}>
+            <Monitor size={16} />
+            Share Call Screen
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => videoFileInputRef.current?.click()}
+          >
+            <Upload size={16} />
+            Test Video File
+          </button>
+          <input
+            ref={videoFileInputRef}
+            type="file"
+            accept="video/*,.mp4,.webm,.mov"
+            onChange={handleVideoFileChange}
+            style={{ display: 'none' }}
+          />
+          {isFaceActive && (
+            <button type="button" className="btn btn-danger" onClick={stopFaceMonitor}>
+              <VideoOff size={16} />
+              Stop Video Check
+            </button>
+          )}
+        </div>
+
+        {faceError && <div className="alert-inline alert-error">{faceError}</div>}
+
+        <div className="face-monitor-grid">
+          <div className="face-video-stage">
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              className="face-video-el"
+              style={{ display: isFaceActive ? 'block' : 'none' }}
+            />
+            <canvas
+              ref={overlayCanvasRef}
+              className="face-overlay-canvas"
+              style={{ display: isFaceActive ? 'block' : 'none' }}
+            />
+            {!isFaceActive && (
+              <div className="face-video-placeholder">
+                <ScanFace size={34} style={{ opacity: 0.6 }} />
+                {hasSavedFaceData ? (
+                  <span>
+                    Video stopped. Fetched face movement &amp; expression data is preserved until the
+                    next call or video check starts.
+                  </span>
+                ) : (
+                  <span>
+                    Start Webcam, Share Call Screen, or upload a video clip to inspect face
+                    movements &amp; expressions.
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="face-telemetry-panel">
+            <div className="mic-status-grid" style={{ marginBottom: '0.85rem' }}>
+              <div className="mic-meta-item">
+                <span className="muted">Face Movement</span>
+                <strong>{faceMetrics.movementLevel}</strong>
+                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                  {faceMetrics.headDirection}
+                </span>
+              </div>
+              <div className="mic-meta-item">
+                <span className="muted">Facial Expression</span>
+                <strong>{faceMetrics.expressionState}</strong>
+                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                  Var: {faceMetrics.expressionVariance}
+                </span>
+              </div>
+              <div className="mic-meta-item">
+                <span className="muted">Blinks / Face Risk</span>
+                <strong>
+                  {faceMetrics.blinkCount} ({faceMetrics.blinkRatePerMin}/m)
+                </strong>
+                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                  Risk: {faceMetrics.faceRiskScore}/100
+                </span>
+              </div>
+            </div>
+
+            <div className="face-bars-row">
+              <div>
+                <div className="section-label">Movement Intensity</div>
+                <div className="face-sparkline">
+                  {(faceMetrics.movementHistory.length > 0 ? faceMetrics.movementHistory : [0]).map((val, i) => (
+                    <span
+                      key={`mv-${i}`}
+                      className="face-spark-bar spark-blue"
+                      style={{ height: `${Math.max(12, Math.round(val * 100))}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="section-label">Mouth &amp; Speech Motion</div>
+                <div className="face-sparkline">
+                  {(faceMetrics.mouthHistory.length > 0 ? faceMetrics.mouthHistory : [0]).map((val, i) => (
+                    <span
+                      key={`mo-${i}`}
+                      className="face-spark-bar spark-green"
+                      style={{ height: `${Math.max(12, Math.round(val * 100))}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {hasFaceSuspicion ? (
+              <div className="face-emergency-banner" style={{ marginTop: '0.75rem' }}>
+                <div className="face-emergency-header">
+                  <ShieldAlert size={18} />
+                  <strong>
+                    Emergency Alert: Suspicious Face Pattern ({faceMetrics.reasonTags.join(', ') || 'HIGH RISK'})
+                  </strong>
+                </div>
+                {faceMetrics.humanReasons.map((msg) => (
+                  <div key={msg} style={{ fontSize: '0.84rem' }}>{msg}</div>
+                ))}
+                <div className="row-actions" style={{ marginTop: '0.45rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={emergencyBusy}
+                    onClick={handleSendFaceEmergencyAlert}
+                  >
+                    <ShieldAlert size={15} />
+                    {emergencyBusy
+                      ? 'Sending Emergency Alert...'
+                      : contacts.length > 0
+                      ? 'Send Emergency Alert Now'
+                      : 'Add & Alert Trusted Contacts'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => triggerFaceSuspicionAlert(faceMetrics)}
+                  >
+                    Open Alert Popup
+                  </button>
+                  <a
+                    href="https://cybercrime.gov.in/"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-outline btn-sm"
+                  >
+                    Report 1930 / Cybercrime
+                  </a>
+                </div>
+                {emergencyNotice && (
+                  <div style={{ fontSize: '0.82rem', fontWeight: 600, marginTop: '0.35rem' }}>
+                    {emergencyNotice}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="muted" style={{ fontSize: '0.82rem', marginTop: '0.75rem' }}>
+                {isFaceActive
+                  ? faceMetrics.faceDetected
+                    ? `Tracking via ${faceMetrics.detectorMode} (${faceMetrics.windowFrames} frames in rolling 12s window).`
+                    : 'No face currently detected in frame.'
+                  : hasSavedFaceData
+                  ? `Preserved last video snapshot (${faceMetrics.windowFrames} frames${faceMetrics.capturedAt ? `, captured at ${new Date(faceMetrics.capturedAt).toLocaleTimeString()}` : ''}) until the next call.`
+                  : 'All video frames stay strictly in browser memory and are never uploaded.'}
+              </div>
+            )}
+
+            <label className="checkbox-row" style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={fuseFaceSignals}
+                onChange={(e) => setFuseFaceSignals(e.target.checked)}
+              />
+              <span>Include live face movement &amp; expression signals in AI risk analysis</span>
+            </label>
+          </div>
         </div>
       </div>
 

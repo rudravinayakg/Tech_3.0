@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ShieldProvider, useShield } from './context/ShieldContext';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
-import AlertModal from './components/AlertModal';
+import ThreatWarningOverlay from './components/ThreatWarningOverlay';
 import SpamAlertModal from './components/SpamAlertModal';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -26,10 +26,9 @@ const PAGE_TITLES = {
 };
 
 function ProtectedLayout() {
-  const { user, activeWarning, setActiveWarning } = useShield();
+  const { user } = useShield();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const location = useLocation();
-  const navigate = useNavigate();
 
   if (!user) {
     return <Navigate to="/login" replace />;
@@ -58,30 +57,8 @@ function ProtectedLayout() {
         </main>
       </div>
 
-      {/* Live High-Risk Warning Modal */}
-      <AlertModal
-        isOpen={Boolean(activeWarning)}
-        title={activeWarning?.title || 'High-Risk Coercion Warning'}
-        message={`Risk Score ${activeWarning?.riskScore ?? 0}/100 detected. Do NOT transfer money, share OTPs, or stay isolated on the call.`}
-        confirmLabel="Alert Trusted Contacts"
-        cancelLabel="Dismiss"
-        variant="danger"
-        onConfirm={() => {
-          setActiveWarning(null);
-          navigate('/contacts');
-        }}
-        onCancel={() => setActiveWarning(null)}
-      >
-        {activeWarning?.detectedLabels?.length > 0 && (
-          <div className="phrase-chips" style={{ marginTop: '0.5rem' }}>
-            {activeWarning.detectedLabels.map((lbl) => (
-              <span key={lbl} className="phrase-chip chip-high">
-                {lbl}
-              </span>
-            ))}
-          </div>
-        )}
-      </AlertModal>
+      {/* Full-Screen Medium & High Risk Emergency Warning */}
+      <ThreatWarningOverlay />
 
       {/* Full-Screen Spam Call Alert Overlay */}
       <SpamAlertModal />
@@ -103,7 +80,7 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <ShieldProvider>
         <AppRoutes />
       </ShieldProvider>

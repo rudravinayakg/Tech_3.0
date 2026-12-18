@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   FileText,
   Copy,
@@ -7,22 +8,66 @@ import {
   PhoneCall,
   CheckCircle2,
   ShieldAlert,
+  Search,
+  Flag,
 } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
-import { formatIncidentReportText } from '../services/reportService';
+import { downloadIncidentPdfFile, formatIncidentReportText } from '../services/reportService';
+
+const RISK_FILTERS = ['All', 'High', 'Medium', 'Low'];
 
 export default function Reports() {
-  const { incidents, user } = useShield();
-  const [selectedId, setSelectedId] = useState(null);
+  const {
+    incidents,
+    highRiskCount,
+    mediumRiskCount,
+    lowRiskCount,
+    user,
+    isDemoMode,
+    updateIncidentItem,
+  } = useShield();
+
+  const [searchParams] = useSearchParams();
+  const requestedIncidentId = searchParams.get('incidentId');
+  const [selectedId, setSelectedId] = useState(requestedIncidentId || null);
+
+  useEffect(() => {
+    if (requestedIncidentId) {
+      setRiskFilter('All');
+      setSelectedId(requestedIncidentId);
+    }
+  }, [requestedIncidentId]);
+  const [riskFilter, setRiskFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const filteredIncidents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return incidents.filter((inc) => {
+      const level = String(inc.riskLevel || 'Low').toLowerCase();
+      if (riskFilter !== 'All' && level !== riskFilter.toLowerCase()) return false;
+      if (!q) return true;
+      const id = String(inc.id || inc._id || '').toLowerCase();
+      return (
+        id.includes(q) ||
+        String(inc.transcript || '').toLowerCase().includes(q) ||
+        String(inc.explanation || '').toLowerCase().includes(q)
+      );
+    });
+  }, [incidents, riskFilter, searchQuery]);
 
   const selectedIncident = useMemo(() => {
-    if (incidents.length === 0) return null;
+    if (filteredIncidents.length === 0) return null;
     if (selectedId) {
-      return incidents.find((inc) => (inc.id || inc._id) === selectedId) || incidents[0];
+      return (
+        filteredIncidents.find((inc) => (inc.id || inc._id) === selectedId) || filteredIncidents[0]
+      );
     }
-    return incidents[0];
-  }, [incidents, selectedId]);
+    return filteredIncidents[0];
+  }, [filteredIncidents, selectedId]);
 
   const reportText = useMemo(() => {
     if (!selectedIncident) return '';
@@ -33,33 +78,79 @@ export default function Reports() {
     if (!reportText) return;
     try {
       await navigator.clipboard.writeText(reportText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
     } catch {
-      // fallback
       const textarea = document.createElement('textarea');
       textarea.value = reportText;
       document.body.appendChild(textarea);
       textarea.select();
       document.execCommand('copy');
       document.body.removeChild(textarea);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!selectedIncident) return;
+    const id = selectedIncident.id || selectedIncident._id;
+    setError('');
+    setPdfBusy(true);
+    try {
+      if (isDemoMode || String(id).startsWith('demo-')) {
+        const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `coercion-shield-report-${id}.txt`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      } else {
+        const pdfBlob = await downloadIncidentPdfFile(id);
+        const url = URL.createObjectURL(pdfBlob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `coercion-shield-report-${id}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      setError(err.message || 'Could not generate PDF report.');
+    } finally {
+      setPdfBusy(false);
     }
   };
 
-  const handleDownloadReport = () => {
-    if (!reportText) return;
-    const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `cybercrime-incident-report-${Date.now()}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleMarkReported = async () => {
+    if (!selectedIncident || isDemoMode) return;
+    const id = selectedIncident.id || selectedIncident._id;
+    setStatusBusy(true);
+    setError('');
+    try {
+      await updateIncidentItem(id, { status: 'reported' });
+    } catch (err) {
+      setError(err.message || 'Failed to update incident status.');
+    } finally {
+      setStatusBusy(false);
+    }
   };
+
+  const evidenceList =
+    selectedIncident?.evidence?.length > 0
+      ? selectedIncident.evidence
+      : selectedIncident?.suspiciousPhrases || [];
+
+  const confidencePct =
+    typeof selectedIncident?.confidenceScore === 'number' && selectedIncident.confidenceScore > 0
+      ? `${Math.round(selectedIncident.confidenceScore * 100)}%`
+      : selectedIncident?.detectedCategories?.length > 0
+      ? `${Math.round(
+          Math.max(...selectedIncident.detectedCategories.map((c) => Number(c.confidence || 0))) * 100
+        )}%`
+      : 'N/A';
 
   return (
     <div className="page-stack">
@@ -95,22 +186,60 @@ export default function Reports() {
         </div>
       </div>
 
+      {/* Filters & Counts Bar */}
+      <div className="card">
+        <div className="card-header-row" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div className="row-actions">
+            {RISK_FILTERS.map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                className={`btn btn-sm ${riskFilter === lvl ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => setRiskFilter(lvl)}
+              >
+                {lvl} (
+                {lvl === 'All'
+                  ? incidents.length
+                  : lvl === 'High'
+                  ? highRiskCount
+                  : lvl === 'Medium'
+                  ? mediumRiskCount
+                  : lowRiskCount}
+                )
+              </button>
+            ))}
+          </div>
+
+          <div className="input-with-icon" style={{ minWidth: '240px' }}>
+            <Search size={16} className="input-icon" />
+            <input
+              id="incident-search-input"
+              type="text"
+              className="input input-padded"
+              placeholder="Search transcript, evidence, ID..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
       <div className="grid-2">
         {/* Incident History */}
         <div className="card">
           <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <FileText size={19} style={{ color: '#2563eb' }} />
-            Incident History ({incidents.length})
+            Incident History ({filteredIncidents.length})
           </h3>
 
-          {incidents.length === 0 ? (
+          {filteredIncidents.length === 0 ? (
             <p className="muted">
-              No incidents recorded yet. Analyze a conversation on Live Monitoring or AI Risk
-              Detection to generate an incident record.
+              No matching incidents found. Analyze text or audio on Dashboard / Live Monitoring to
+              create persisted MongoDB reports.
             </p>
           ) : (
             <div className="incident-list">
-              {incidents.map((inc) => {
+              {filteredIncidents.map((inc) => {
                 const id = inc.id || inc._id;
                 const level = String(inc.riskLevel || 'LOW').toUpperCase();
                 const badgeClass =
@@ -138,7 +267,7 @@ export default function Reports() {
                     </div>
                     <div className="incident-transcript">&ldquo;{inc.transcript}&rdquo;</div>
                     <div className="incident-explanation">
-                      {inc.explanation || inc.summary || 'Click to generate incident summary.'}
+                      {inc.summary || inc.explanation || 'Click to view full incident report.'}
                     </div>
                   </button>
                 );
@@ -147,41 +276,99 @@ export default function Reports() {
           )}
         </div>
 
-        {/* Generated Incident Summary */}
+        {/* Structured Incident Details + PDF Export */}
         <div className="card">
-          <div className="card-header-row">
-            <h3 style={{ margin: 0 }}>Incident Summary Report</h3>
+          <div className="card-header-row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+            <h3 style={{ margin: 0 }}>Incident Report &amp; Evidence</h3>
             {selectedIncident && (
               <div className="row-actions">
                 <button type="button" className="btn btn-outline btn-sm" onClick={handleCopyReport}>
                   {copied ? <CheckCircle2 size={15} /> : <Copy size={15} />}
-                  {copied ? 'Copied!' : 'Copy Report'}
+                  {copied ? 'Copied!' : 'Copy'}
                 </button>
                 <button
                   type="button"
+                  id="download-pdf-btn"
                   className="btn btn-primary btn-sm"
-                  onClick={handleDownloadReport}
+                  disabled={pdfBusy}
+                  onClick={handleDownloadPdf}
                 >
                   <Download size={15} />
-                  Download .TXT
+                  {pdfBusy ? 'Generating PDF...' : 'Download PDF'}
                 </button>
+                {!isDemoMode && selectedIncident.status !== 'reported' && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={statusBusy}
+                    onClick={handleMarkReported}
+                  >
+                    <Flag size={14} />
+                    Mark Reported
+                  </button>
+                )}
               </div>
             )}
           </div>
 
+          {error && (
+            <div className="alert-inline alert-error" style={{ marginTop: '0.65rem' }}>
+              {error}
+            </div>
+          )}
+
           {selectedIncident ? (
-            <>
-              <p className="muted" style={{ marginTop: '0.3rem' }}>
-                Ready to copy and paste into your complaint on{' '}
-                <a href="https://cybercrime.gov.in/" target="_blank" rel="noreferrer">
-                  cybercrime.gov.in
-                </a>
-                .
-              </p>
-              <pre className="report-preview">{reportText}</pre>
-            </>
+            <div className="page-stack" style={{ gap: '0.85rem', marginTop: '0.85rem' }}>
+              <div className="phrase-chips">
+                <span className="pill pill-info">
+                  ID: {String(selectedIncident.id || selectedIncident._id)}
+                </span>
+                <span className="pill pill-idle">
+                  Source: {selectedIncident.source || 'text_input'}
+                  {selectedIncident.transcriptionMode
+                    ? ` (${selectedIncident.transcriptionMode})`
+                    : ''}
+                </span>
+                <span className="pill pill-idle" style={{ textTransform: 'capitalize' }}>
+                  Status: {selectedIncident.status || 'flagged'}
+                </span>
+                <span className="pill pill-idle">Confidence: {confidencePct}</span>
+              </div>
+
+              <div>
+                <div className="section-label">Evidence &amp; Categories</div>
+                {evidenceList.length > 0 ? (
+                  <div className="phrase-chips">
+                    {evidenceList.map((ev) => (
+                      <span key={ev} className="phrase-chip chip-high">
+                        {ev}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted" style={{ margin: 0 }}>
+                    No threat evidence phrases recorded.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <div className="section-label">Explanation &amp; Recommended Actions</div>
+                <p style={{ margin: '0.25rem 0', lineHeight: 1.5 }}>
+                  {selectedIncident.summary || selectedIncident.explanation}
+                </p>
+              </div>
+
+              <div>
+                <div className="section-label">Formatted Cybercrime Report Preview</div>
+                <pre className="report-preview">{reportText}</pre>
+              </div>
+            </div>
           ) : (
-            <p className="muted">Select an incident from the history list to generate a report.</p>
+            <p className="muted" style={{ marginTop: '0.75rem' }}>
+              Select an incident from the history list to inspect details or download its PDF
+              report.
+            </p>
           )}
         </div>
       </div>

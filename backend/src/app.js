@@ -9,45 +9,79 @@ import alertRoutes from './routes/alertRoutes.js';
 import contactRoutes from './routes/contactRoutes.js';
 import emergencyRoutes from './routes/emergencyRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
+import { getMe, updatePreferences } from './controllers/authController.js';
+import { requireAuth } from './middleware/authMiddleware.js';
 import { errorHandler } from './middleware/errorMiddleware.js';
+import { createRateLimiter } from './middleware/rateLimitMiddleware.js';
 import { isUsingMemoryDb } from './config/db.js';
+import { checkAiHealth } from './services/aiService.js';
 
-export function createApp() {
-  const app = express();
-
-  const configuredOrigins = (process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+export function buildCorsOriginChecker() {
+  const configuredOrigins = (
+    process.env.FRONTEND_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173'
+  )
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
-  const corsOrigin = (origin, callback) => {
+  return (origin, callback) => {
     if (!origin) return callback(null, true);
-    if (configuredOrigins.includes(origin)) return callback(null, true);
+    const cleanOrigin = origin.replace(/\/+$/, '');
+    if (configuredOrigins.includes(cleanOrigin)) return callback(null, true);
     if (
       process.env.NODE_ENV !== 'production' &&
-      /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(origin)
+      /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(
+        cleanOrigin
+      )
     ) {
       return callback(null, true);
     }
     return callback(new Error(`Origin ${origin} not allowed by CORS`));
   };
+}
+
+export function createApp() {
+  const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet({ crossOriginResourcePolicy: false }));
   app.use(
     cors({
-      origin: corsOrigin,
+      origin: buildCorsOriginChecker(),
       credentials: true
     })
   );
   app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/health', (_req, res) => {
+  const authRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 60,
+    message: 'Too many authentication attempts. Please wait a minute and retry.'
+  });
+  const analysisRateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 90,
+    message: 'Analysis rate limit reached. Please wait a few seconds before retrying.'
+  });
+
+  app.get('/', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'coercion-shield-backend',
+      healthUrl: '/api/health'
+    });
+  });
+
+  app.get('/api/health', async (_req, res) => {
     const dbConnected = isUsingMemoryDb() || mongoose.connection.readyState === 1;
+    const ai = await checkAiHealth();
     res.json({
       status: 'ok',
       service: 'coercion-shield-backend',
       dbMode: isUsingMemoryDb() ? 'memory-fallback' : 'mongodb',
-      dbConnected
+      dbConnected,
+      aiServiceReachable: ai.reachable,
+      whisperAvailable: ai.whisperAvailable
     });
   });
 
@@ -61,9 +95,11 @@ export function createApp() {
     return next();
   });
 
-  app.use('/api/auth', authRoutes);
+  app.use('/api/auth', authRateLimiter, authRoutes);
+  app.get('/api/protection/status', requireAuth, getMe);
+  app.post('/api/protection/toggle', requireAuth, updatePreferences);
   app.use('/api/sessions', sessionRoutes);
-  app.use('/api/analysis', analysisRoutes);
+  app.use('/api/analysis', analysisRateLimiter, analysisRoutes);
   app.use('/api/alerts', alertRoutes);
   app.use('/api/contacts', contactRoutes);
   app.use('/api/emergency', emergencyRoutes);

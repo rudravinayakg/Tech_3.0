@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Shield, Eye, EyeOff, Lock, Mail, ArrowRight, Sparkles, CheckCircle2 } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
-import { createDemoSession, loginUser } from '../services/authService';
+import { createDemoSession, IS_DEMO_DEPLOYMENT, loginUser } from '../services/authService';
 
 export default function Login() {
   const { saveAuth } = useShield();
@@ -26,6 +26,10 @@ export default function Login() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (IS_DEMO_DEPLOYMENT) {
+      setError('Live sign-in is unavailable in this preview. Use Demo Login to continue.');
+      return;
+    }
     const validationErr = validate();
     if (validationErr) {
       setError(validationErr);
@@ -106,6 +110,13 @@ export default function Login() {
             Sign in to access your protection dashboard.
           </p>
 
+          {IS_DEMO_DEPLOYMENT && (
+            <div className="alert-inline alert-info">
+              Live sign-in is unavailable here. Details entered below are not sent or saved; use
+              Demo Login to explore the preview.
+            </div>
+          )}
+
           <form onSubmit={handleSubmit} noValidate>
             <div className="field-group">
               <label htmlFor="login-email">Email Address</label>
@@ -149,7 +160,11 @@ export default function Login() {
 
             {error && <div className="alert-inline alert-error">{error}</div>}
 
-            <button type="submit" className="btn btn-primary btn-full" disabled={loading}>
+            <button
+              type="submit"
+              className="btn btn-primary btn-full"
+              disabled={loading || IS_DEMO_DEPLOYMENT}
+            >
               {loading ? 'Signing In...' : 'Sign In'}
               <ArrowRight size={17} />
             </button>

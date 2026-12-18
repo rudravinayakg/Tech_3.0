@@ -13,6 +13,10 @@ import apiClient from './api';
 
 const LOCAL_CONTACTS_KEY = 'dacs_demo_contacts';
 
+function isDemoSession() {
+  return localStorage.getItem('dacs_demo') === 'true';
+}
+
 const DEFAULT_DEMO_CONTACTS = [
   {
     id: 'demo-c-1',
@@ -45,7 +49,42 @@ function writeLocalContacts(list) {
   localStorage.setItem(LOCAL_CONTACTS_KEY, JSON.stringify(list));
 }
 
+function addLocalContact(payload) {
+  const list = readLocalContacts();
+  const contact = {
+    id: `demo-c-${Date.now()}`,
+    name: payload.name.trim(),
+    phone: payload.phone.trim(),
+    relation: payload.relation?.trim() || 'Trusted Contact',
+  };
+  writeLocalContacts([contact, ...list]);
+  return contact;
+}
+
+function updateLocalContact(id, payload) {
+  const list = readLocalContacts();
+  const updated = list.map((contact) =>
+    (contact.id || contact._id) === id
+      ? {
+          ...contact,
+          name: payload.name.trim(),
+          phone: payload.phone.trim(),
+          relation: payload.relation?.trim() || contact.relation,
+        }
+      : contact
+  );
+  writeLocalContacts(updated);
+  return updated.find((contact) => (contact.id || contact._id) === id);
+}
+
+function deleteLocalContact(id) {
+  writeLocalContacts(readLocalContacts().filter((contact) => (contact.id || contact._id) !== id));
+}
+
 export async function getContacts() {
+  if (isDemoSession()) {
+    return { contacts: readLocalContacts(), isDemo: true };
+  }
   try {
     const { data } = await apiClient.get('/contacts');
     return { contacts: data.contacts || [], isDemo: false };
@@ -56,6 +95,9 @@ export async function getContacts() {
 }
 
 export async function addContact(payload) {
+  if (isDemoSession()) {
+    return { contact: addLocalContact(payload), isDemo: true };
+  }
   try {
     const { data } = await apiClient.post('/contacts', payload);
     return { contact: data.contact || data, isDemo: false };
@@ -75,6 +117,9 @@ export async function addContact(payload) {
 }
 
 export async function updateContact(id, payload) {
+  if (isDemoSession()) {
+    return { contact: updateLocalContact(id, payload), isDemo: true };
+  }
   try {
     const { data } = await apiClient.put(`/contacts/${id}`, payload);
     return { contact: data.contact || data, isDemo: false };
@@ -97,6 +142,10 @@ export async function updateContact(id, payload) {
 }
 
 export async function deleteContact(id) {
+  if (isDemoSession()) {
+    deleteLocalContact(id);
+    return { ok: true, isDemo: true };
+  }
   try {
     await apiClient.delete(`/contacts/${id}`);
     return { ok: true, isDemo: false };
@@ -120,6 +169,16 @@ export async function sendEmergencyAlert({
 }) {
   if (!userConfirmed) {
     throw new Error('Explicit user confirmation is required before sending emergency alerts.');
+  }
+
+  if (isDemoSession()) {
+    return {
+      status: 'Demo Alert Logged',
+      notifiedCount: contacts.length,
+      note: `Demo mode: Confirmed alert prepared for ${contacts.length} trusted contact(s). Connect Member 4's SMS/WhatsApp gateway to dispatch live messages.`,
+      sentAt: new Date().toISOString(),
+      isDemo: true,
+    };
   }
 
   try {

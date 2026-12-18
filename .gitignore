@@ -31,3 +31,10 @@ backend/uploads/*
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Android / Gradle build outputs
+.gradle/
+android-companion/build/
+android-companion/app/build/
+.idea/
+*.iml

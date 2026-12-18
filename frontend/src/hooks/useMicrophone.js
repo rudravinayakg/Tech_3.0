@@ -4,7 +4,7 @@ import { createAudioLevelMonitor } from '../monitoring/audioProcessor';
 /**
  * Explicit permission-based microphone capture + Web Speech API live transcript hook.
  */
-export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
+export function useMicrophone({ onTranscriptChunk, onAudioReady, onRecordingChange } = {}) {
   const [permissionState, setPermissionState] = useState('prompt'); // prompt | granted | denied
   const [isRecording, setIsRecording] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -21,6 +21,8 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
   const isRecordingRef = useRef(false);
   const onTranscriptChunkRef = useRef(onTranscriptChunk);
   const onAudioReadyRef = useRef(onAudioReady);
+  const onRecordingChangeRef = useRef(onRecordingChange);
+  const skipNextAudioReadyRef = useRef(false);
 
   useEffect(() => {
     onTranscriptChunkRef.current = onTranscriptChunk;
@@ -30,8 +32,13 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
     onAudioReadyRef.current = onAudioReady;
   }, [onAudioReady]);
 
-  const stopRecording = useCallback(() => {
+  useEffect(() => {
+    onRecordingChangeRef.current = onRecordingChange;
+  }, [onRecordingChange]);
+
+  const stopRecording = useCallback((skipAudioCallback = false) => {
     isRecordingRef.current = false;
+    skipNextAudioReadyRef.current = Boolean(skipAudioCallback);
 
     if (recognitionRef.current) {
       try {
@@ -59,6 +66,7 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
 
     setAudioLevel(0);
     setIsRecording(false);
+    onRecordingChangeRef.current?.(false);
   }, []);
 
   useEffect(() => {
@@ -137,7 +145,9 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
         };
 
         recorder.onstop = () => {
-          if (chunksRef.current.length > 0 && onAudioReadyRef.current) {
+          const shouldSkip = skipNextAudioReadyRef.current;
+          skipNextAudioReadyRef.current = false;
+          if (!shouldSkip && chunksRef.current.length > 0 && onAudioReadyRef.current) {
             const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
             const file = new File([blob], `mic-session-${Date.now()}.webm`, { type: blob.type });
             onAudioReadyRef.current(file, liveTextRef.current);
@@ -199,6 +209,7 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady } = {}) {
     }
 
     setIsRecording(true);
+    onRecordingChangeRef.current?.(true);
     return true;
   }, []);
 

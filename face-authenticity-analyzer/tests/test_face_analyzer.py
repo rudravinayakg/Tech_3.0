@@ -154,6 +154,58 @@ class TestFaceAuthenticityAnalyzer(unittest.TestCase):
         self.assertFalse(pipeline.submit_frame(pkt2))
         pipeline.stop()
 
+    def test_face_movement_and_expression_classification(self) -> None:
+        # Static motionless face over 8 seconds should flag STATIC_FACE
+        static_analyzer = FaceAuthenticityAnalyzer(self.config)
+        static_res = None
+        for idx in range(9):
+            static_res = static_analyzer.add_observation(
+                FaceObservation(
+                    timestamp=float(idx),
+                    bbox_area=0.32,
+                    ear=0.28,
+                    mouth_openness=0.05,
+                    audio_energy=0.02,
+                    blendshapes={"mouthSmileLeft": 0.01, "mouthSmileRight": 0.01, "browDownLeft": 0.02},
+                    head_pose=(0.01, 0.02, 0.0),
+                    face_center=(0.5, 0.5),
+                )
+            )
+        self.assertIsNotNone(static_res)
+        self.assertIn("STATIC_FACE", static_res.reason_tags)
+        self.assertEqual(static_res.movement_level, "Static")
+
+        # Natural movement + tense expression should report Natural + Tense / Furrowed
+        live_analyzer = FaceAuthenticityAnalyzer(self.config)
+        live_res = None
+        for idx in range(7):
+            live_res = live_analyzer.add_observation(
+                FaceObservation(
+                    timestamp=float(idx),
+                    bbox_area=0.34,
+                    ear=0.18 if idx == 3 else 0.30,
+                    mouth_openness=0.15 + 0.05 * (idx % 3),
+                    audio_energy=0.25 if idx % 2 else 0.1,
+                    blendshapes={
+                        "browDownLeft": 0.48,
+                        "browDownRight": 0.45,
+                        "jawOpen": 0.12 + 0.08 * (idx % 3),
+                        "mouthSmileLeft": 0.05 + 0.03 * (idx % 2),
+                    },
+                    head_pose=(0.04 * (idx % 3), 0.02 * idx, 0.01 * (idx % 2)),
+                    face_center=(0.50 + 0.012 * (idx % 3), 0.50 - 0.008 * (idx % 2)),
+                )
+            )
+        self.assertIsNotNone(live_res)
+        self.assertEqual(live_res.movement_level, "Natural")
+        self.assertEqual(live_res.expression_state, "Tense / Furrowed")
+        self.assertNotIn("STATIC_FACE", live_res.reason_tags)
+
+        overlay = DebugOverlayState().update(live_res)
+        self.assertEqual(overlay["faceMovementLevel"], "Natural")
+        self.assertEqual(overlay["expressionState"], "Tense / Furrowed")
+        self.assertTrue(len(overlay["movementGraph"]) >= 1)
+
 
 if __name__ == "__main__":
     unittest.main()

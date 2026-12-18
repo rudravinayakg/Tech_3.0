@@ -12,6 +12,7 @@ REASON_MESSAGES = {
     "LOW_BLINK": "The caller is blinking abnormally infrequently.",
     "REGULAR_BLINK": "The caller's blinking pattern is unnaturally regular.",
     "FROZEN_EXPRESSION": "The caller's facial expression remains unnaturally frozen while speaking.",
+    "STATIC_FACE": "The caller's head and facial features show almost no natural movement (possible photo or loop).",
     "LIP_SYNC_MISMATCH": "The caller's lips do not match the audio.",
     "ARTIFACTS": "Visual face-boundary flicker or unnatural head-pose jitter detected.",
     "FAKE_EMBLEM_OVERLAY": "Suspicious static police/government emblem overlay detected on video frame.",
@@ -83,6 +84,7 @@ class FaceObservation:
     audio_energy: float
     blendshapes: Dict[str, float] = field(default_factory=dict)
     head_pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # yaw, pitch, roll
+    face_center: Tuple[float, float] = (0.5, 0.5)  # normalized (cx, cy)
     boundary_flicker: float = 0.0
     emblem_region_variance: Optional[float] = None
     emblem_edge_sharpness: float = 0.0
@@ -99,6 +101,45 @@ class FaceRiskResult:
     lip_audio_correlation: float
     latest_mouth_openness: float
     window_frame_count: int
+    movement_intensity: float = 0.0
+    movement_level: str = "Unknown"
+    expression_state: str = "Neutral"
+    expression_variance: float = 0.0
+    head_pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+
+def _extract_head_pose(matrix: Any) -> Tuple[float, float, float]:
+    """Extract normalized (yaw, pitch, roll) from a 4x4 MediaPipe facial transformation matrix."""
+    try:
+        r20 = float(matrix[2][0])
+        r21 = float(matrix[2][1])
+        r22 = float(matrix[2][2])
+        r10 = float(matrix[1][0])
+        r00 = float(matrix[0][0])
+        pitch = math.atan2(r21, r22)
+        yaw = math.atan2(-r20, math.hypot(r21, r22))
+        roll = math.atan2(r10, r00)
+        return (round(yaw, 4), round(pitch, 4), round(roll, 4))
+    except Exception:
+        return (0.0, 0.0, 0.0)
+
+
+def _classify_expression(blendshapes: Dict[str, float], mouth_openness: float) -> str:
+    """Classify dominant facial expression from MediaPipe blendshapes and mouth openness."""
+    smile = (blendshapes.get("mouthSmileLeft", 0.0) + blendshapes.get("mouthSmileRight", 0.0)) / 2.0
+    furrow = (blendshapes.get("browDownLeft", 0.0) + blendshapes.get("browDownRight", 0.0)) / 2.0
+    brow_up = blendshapes.get("browInnerUp", 0.0)
+    jaw = max(blendshapes.get("jawOpen", 0.0), mouth_openness)
+
+    if smile >= 0.35:
+        return "Smiling"
+    if furrow >= 0.32:
+        return "Tense / Furrowed"
+    if brow_up >= 0.35:
+        return "Surprised / Brow Raised"
+    if jaw >= 0.25:
+        return "Speaking / Jaw Active"
+    return "Neutral"
 
 
 def select_largest_face(faces: Sequence[FaceObservation]) -> Optional[FaceObservation]:
@@ -170,6 +211,13 @@ class MediaPipeLandmarkerAdapter:
                 if result.face_blendshapes and idx < len(result.face_blendshapes):
                     blendshapes = {b.category_name: float(b.score) for b in result.face_blendshapes[idx]}
 
+                head_pose = (0.0, 0.0, 0.0)
+                if getattr(result, "facial_transformation_matrixes", None) and idx < len(result.facial_transformation_matrixes):
+                    head_pose = _extract_head_pose(result.facial_transformation_matrixes[idx])
+
+                center_x = (min(xs) + max(xs)) / 2.0
+                center_y = (min(ys) + max(ys)) / 2.0
+
                 observations.append(
                     FaceObservation(
                         timestamp=timestamp,
@@ -178,6 +226,8 @@ class MediaPipeLandmarkerAdapter:
                         mouth_openness=mouth,
                         audio_energy=audio_energy,
                         blendshapes=blendshapes,
+                        head_pose=head_pose,
+                        face_center=(center_x, center_y),
                     )
                 )
 
@@ -250,19 +300,45 @@ class FaceAuthenticityAnalyzer:
                     reason_tags.append("REGULAR_BLINK")
                     score += 20
 
-        # b. Expression flatness from blendshapes while speech energy is active
+        # b. Facial expression classification & variance from blendshapes
+        expr_keys = (
+            "mouthSmileLeft",
+            "mouthSmileRight",
+            "browInnerUp",
+            "browDownLeft",
+            "browDownRight",
+            "jawOpen",
+            "cheekSquintLeft",
+            "cheekSquintRight",
+        )
+        overall_variances = []
+        for key in expr_keys:
+            vals = [i.blendshapes.get(key, 0.0) for i in items if key in i.blendshapes]
+            if len(vals) >= 3:
+                overall_variances.append(statistics.pvariance(vals))
+        expression_variance = max(overall_variances) if overall_variances else 0.0
+        expr_thresh = float(self.baseline.get("expression_variance_threshold", 0.015))
+
         speech_thresh = float(self.baseline.get("speech_energy_active_threshold", 0.15))
         speaking_frames = [i for i in items if i.audio_energy >= speech_thresh]
+        frozen_detected = False
         if len(speaking_frames) >= 4:
-            expr_keys = ("mouthSmileLeft", "mouthSmileRight", "browInnerUp", "jawOpen")
+            speak_keys = ("mouthSmileLeft", "mouthSmileRight", "browInnerUp", "jawOpen")
             variances = []
-            for key in expr_keys:
+            for key in speak_keys:
                 vals = [i.blendshapes.get(key, 0.0) for i in speaking_frames if key in i.blendshapes]
                 if len(vals) >= 4:
                     variances.append(statistics.pvariance(vals))
-            if variances and max(variances) < float(self.baseline.get("expression_variance_threshold", 0.015)):
+            if variances and max(variances) < expr_thresh:
                 reason_tags.append("FROZEN_EXPRESSION")
                 score += 25
+                frozen_detected = True
+
+        expression_state = (
+            "Frozen"
+            if frozen_detected
+            else _classify_expression(items[-1].blendshapes, items[-1].mouth_openness)
+        )
 
         # c. Lip-sync correlation with audio energy envelope
         corr = compute_lip_audio_correlation(
@@ -274,7 +350,7 @@ class FaceAuthenticityAnalyzer:
             reason_tags.append("LIP_SYNC_MISMATCH")
             score += 35
 
-        # d. Visual artifacts: boundary flicker + head-pose jitter
+        # d. Face movement & visual artifacts: pose/center movement, static-face check, jitter
         avg_flicker = sum(i.boundary_flicker for i in items) / len(items)
         pose_deltas = [
             abs(b.head_pose[0] - a.head_pose[0])
@@ -282,13 +358,39 @@ class FaceAuthenticityAnalyzer:
             + abs(b.head_pose[2] - a.head_pose[2])
             for a, b in zip(items, items[1:])
         ]
+        center_deltas = [
+            math.hypot(b.face_center[0] - a.face_center[0], b.face_center[1] - a.face_center[1])
+            for a, b in zip(items, items[1:])
+        ]
         avg_pose_jitter = (sum(pose_deltas) / len(pose_deltas)) if pose_deltas else 0.0
+        avg_center_shift = (sum(center_deltas) / len(center_deltas)) if center_deltas else 0.0
+        movement_intensity = avg_pose_jitter + (avg_center_shift * 2.0)
+
+        min_move_thresh = float(self.baseline.get("min_head_movement_threshold", 0.01))
+        static_min_sec = float(self.baseline.get("static_face_min_seconds", 6.0))
+        jitter_thresh = float(self.baseline.get("head_pose_jitter_threshold", 0.25))
+
         if (
             avg_flicker >= float(self.baseline.get("artifact_flicker_threshold", 0.30))
-            or avg_pose_jitter >= float(self.baseline.get("head_pose_jitter_threshold", 0.25))
+            or avg_pose_jitter >= jitter_thresh
         ):
             reason_tags.append("ARTIFACTS")
             score += 25
+
+        if (
+            span_sec >= static_min_sec
+            and movement_intensity < min_move_thresh
+            and expression_variance < expr_thresh
+        ):
+            reason_tags.append("STATIC_FACE")
+            score += 20
+
+        if avg_pose_jitter >= jitter_thresh:
+            movement_level = "Erratic"
+        elif movement_intensity < min_move_thresh:
+            movement_level = "Static"
+        else:
+            movement_level = "Natural"
 
         # e. Fake emblem overlay & backdrop spoof checks
         emblem_score = 0
@@ -319,4 +421,9 @@ class FaceAuthenticityAnalyzer:
             lip_audio_correlation=round(corr, 3),
             latest_mouth_openness=round(items[-1].mouth_openness, 3),
             window_frame_count=len(items),
+            movement_intensity=round(movement_intensity, 4),
+            movement_level=movement_level,
+            expression_state=expression_state,
+            expression_variance=round(expression_variance, 5),
+            head_pose=items[-1].head_pose,
         )

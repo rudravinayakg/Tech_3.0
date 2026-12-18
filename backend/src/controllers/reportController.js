@@ -1,8 +1,11 @@
 import { dataStore } from '../services/dataStore.js';
+import { generateIncidentPdfBuffer } from '../utils/pdfGenerator.js';
+
+const VALID_STATUSES = new Set(['flagged', 'reviewed', 'reported', 'safe']);
 
 export async function createReport(req, res, next) {
   try {
-    const { incidentId, callerInfo, platform, notes, transcript, riskScore, riskLevel } = req.body || {};
+    const { incidentId, callerInfo, platform, notes, transcript, riskScore, riskLevel, status } = req.body || {};
 
     let reportIncident;
     if (incidentId) {
@@ -11,7 +14,8 @@ export async function createReport(req, res, next) {
         userId: req.user.id,
         callerInfo,
         platform,
-        notes
+        notes,
+        status: status && VALID_STATUSES.has(status) ? status : undefined
       });
     }
 
@@ -25,6 +29,11 @@ export async function createReport(req, res, next) {
         transcript,
         riskScore: typeof riskScore === 'number' ? riskScore : 50,
         riskLevel: riskLevel || 'Medium',
+        confidenceScore: 0,
+        evidence: [],
+        explanation: notes || 'Manually preserved incident report.',
+        summary: notes || 'Manually preserved incident report.',
+        status: status && VALID_STATUSES.has(status) ? status : 'reported',
         callerInfo: callerInfo || '',
         platform: platform || '',
         notes: notes || '',
@@ -51,8 +60,69 @@ export async function createReport(req, res, next) {
 
 export async function listIncidents(req, res, next) {
   try {
-    const incidents = await dataStore.listIncidents(req.user.id);
+    const { riskLevel } = req.query || {};
+    const incidents = await dataStore.listIncidents(req.user.id, { riskLevel });
     return res.json({ incidents });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function getIncidentDetail(req, res, next) {
+  try {
+    const incident = await dataStore.getIncidentById({
+      incidentId: req.params.id,
+      userId: req.user.id
+    });
+    if (!incident) {
+      return res.status(404).json({ error: 'Incident report not found.' });
+    }
+    return res.json({ incident });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function updateIncidentStatus(req, res, next) {
+  try {
+    const { status, callerInfo, platform, notes } = req.body || {};
+    if (status !== undefined && !VALID_STATUSES.has(status)) {
+      return res.status(400).json({ error: 'Invalid incident status.' });
+    }
+    const updated = await dataStore.updateIncidentReport({
+      incidentId: req.params.id,
+      userId: req.user.id,
+      callerInfo,
+      platform,
+      notes,
+      status
+    });
+    if (!updated) {
+      return res.status(404).json({ error: 'Incident report not found.' });
+    }
+    return res.json({ incident: updated });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function downloadIncidentPdf(req, res, next) {
+  try {
+    const incident = await dataStore.getIncidentById({
+      incidentId: req.params.id,
+      userId: req.user.id
+    });
+    if (!incident) {
+      return res.status(404).json({ error: 'Incident report not found.' });
+    }
+    const user = await dataStore.findUserById(req.user.id);
+    const pdfBuffer = generateIncidentPdfBuffer(incident, user || req.user);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="coercion-shield-report-${String(incident.id || incident._id)}.pdf"`
+    );
+    return res.send(pdfBuffer);
   } catch (err) {
     return next(err);
   }

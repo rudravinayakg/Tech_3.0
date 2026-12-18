@@ -36,5 +36,6 @@ npm run build
 
 ## Team Integration Points
 - **Member 2 (Backend - Node.js/Express/MongoDB/Socket.IO):** Configure `VITE_API_BASE_URL` and `VITE_SOCKET_URL` in `.env`. Service modules in `src/services/` (`api.js`, `authService.js`, `monitoringService.js`, `contactService.js`, `reportService.js`, `socketService.js`) fall back to local demo data when the backend is offline.
+- **GitHub Pages preview:** The deployment workflow enables demo mode because Pages cannot host the Node.js API. Login and registration use the explicit Demo Login flow; configure a public backend URL and deploy the backend separately to enable real accounts.
 - **Member 3 (AI/ML):** `src/services/riskService.js` normalizes the expected AI JSON contract (`transcript`, `riskScore`, `riskLevel`, `suspiciousPhrases`, `explanation`, `recommendations`) and provides clearly labeled demo results until connected.
 - **Member 4 (Emergency Alerts):** `sendEmergencyAlert` in `src/services/contactService.js` enforces `userConfirmed === true` before dispatching alerts.

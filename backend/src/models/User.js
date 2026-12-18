@@ -6,7 +6,9 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
     phone: { type: String, default: '' },
-    protectionEnabled: { type: Boolean, default: false }
+    protectionEnabled: { type: Boolean, default: false },
+    notificationsEnabled: { type: Boolean, default: true },
+    saveTranscripts: { type: Boolean, default: true }
   },
   { timestamps: true }
 );

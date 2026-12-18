@@ -39,4 +39,7 @@ const sessionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+sessionSchema.index({ userId: 1, startedAt: -1 });
+sessionSchema.index({ userId: 1, status: 1 });
+
 export const Session = mongoose.models.Session || mongoose.model('Session', sessionSchema);
