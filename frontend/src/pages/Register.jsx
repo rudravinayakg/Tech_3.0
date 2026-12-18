@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Shield, Eye, EyeOff, Lock, Mail, User, Phone, ArrowRight, Sparkles } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
-import { createDemoSession, registerUser } from '../services/authService';
+import { createDemoSession, IS_DEMO_DEPLOYMENT, registerUser } from '../services/authService';
 
 export default function Register() {
   const { saveAuth } = useShield();
@@ -88,9 +88,16 @@ export default function Register() {
 
           <h2 style={{ margin: '0 0 0.35rem' }}>Create Citizen Account</h2>
           <p className="muted" style={{ marginTop: 0, marginBottom: '1.25rem' }}>
-            Set up your Digital Arrest &amp; Coercion Shield profile.
+            {IS_DEMO_DEPLOYMENT
+              ? 'This hosted preview uses a demo session. No account or password is required.'
+              : 'Set up your Digital Arrest &amp; Coercion Shield profile.'}
           </p>
 
+          {IS_DEMO_DEPLOYMENT ? (
+            <div className="alert-inline alert-info">
+              Account creation is unavailable in this GitHub Pages preview.
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} noValidate>
             <div className="field-group">
               <label htmlFor="reg-name">Full Name</label>
@@ -170,10 +177,13 @@ export default function Register() {
               <ArrowRight size={17} />
             </button>
           </form>
+          )}
 
-          <div className="auth-divider">
-            <span>or</span>
-          </div>
+          {!IS_DEMO_DEPLOYMENT && (
+            <div className="auth-divider">
+              <span>or</span>
+            </div>
+          )}
 
           <button type="button" className="btn btn-outline btn-full" onClick={handleDemoLogin}>
             <Sparkles size={17} />

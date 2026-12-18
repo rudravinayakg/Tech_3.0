@@ -32,6 +32,8 @@ jobs:
         run: npm --prefix frontend ci
 
       - name: Build
+        env:
+          VITE_DEMO_MODE: "true"
         run: npm --prefix frontend run build
 
       - name: Add SPA fallback

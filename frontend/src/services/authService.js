@@ -1,5 +1,7 @@
 import apiClient from './api';
 
+export const IS_DEMO_DEPLOYMENT = import.meta.env.VITE_DEMO_MODE === 'true';
+
 /**
  * Authentication Service
  *
