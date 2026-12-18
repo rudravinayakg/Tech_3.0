@@ -165,8 +165,10 @@ export default function Monitoring() {
       if (transcribedText) {
         setManualText(transcribedText);
       }
+      const sttMode = String(res.transcription?.mode || '');
+      const isWhisperStt = sttMode.includes('whisper');
       setStatusMsg(
-        `Recording analyzed (${res.transcription?.mode === 'whisper' ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+        `Recording analyzed (${isWhisperStt ? 'Whisper STT' : 'Speech STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
       );
     } catch (err) {
       if (err?.status === 422 && !spokenText?.trim()) {
@@ -184,11 +186,16 @@ export default function Monitoring() {
     if (!protectionOn || !chunkText || chunkText.trim().length < 6) return;
     const sock = getSocket();
     if (sock?.connected) {
-      sock.emit('analysis:update', {
+      const payload = {
         sessionId: activeSession?.id || activeSession?._id || null,
         text: chunkText.trim(),
         source: 'microphone_live_chunk',
-      });
+      };
+      if (fuseFaceSignals && faceMetrics.faceDetected) {
+        payload.faceRiskScore = faceMetrics.faceRiskScore;
+        payload.faceReasons = faceMetrics.humanReasons;
+      }
+      sock.emit('analysis:update', payload);
     }
   };
 
@@ -267,8 +274,10 @@ export default function Monitoring() {
       if (transcribedText) {
         setManualText(transcribedText);
       }
+      const sttMode = String(res.transcription?.mode || '');
+      const isWhisperStt = sttMode.includes('whisper');
       setStatusMsg(
-        `Audio analyzed (${res.transcription?.mode === 'whisper' ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
+        `Audio analyzed (${isWhisperStt ? 'Local Whisper STT' : 'Audio STT'}): ${res.analysis.riskLevel} Risk (${res.analysis.riskScore}/100).`
       );
     } catch (err) {
       setError(err.message || 'Audio transcription or analysis failed.');

@@ -11,6 +11,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Pre-cache lightweight Whisper STT weights so first audio upload never times out
+ARG PRELOAD_WHISPER=true
+RUN if [ "$PRELOAD_WHISPER" = "true" ]; then \
+      python -c "from faster_whisper import WhisperModel; WhisperModel('${WHISPER_MODEL}', device='cpu', compute_type='int8')"; \
+    fi
+
 COPY app ./app
 COPY artifacts ./artifacts
 COPY data ./data

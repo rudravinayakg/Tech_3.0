@@ -58,7 +58,10 @@ export default function RiskCard({ analysis }) {
           )}
           {analysis.audioTranscription?.mode && (
             <span className="pill pill-idle">
-              Audio STT: {analysis.audioTranscription.mode === 'whisper' ? 'Local Whisper' : 'Browser Speech'}
+              Audio STT:{' '}
+              {String(analysis.audioTranscription.mode).includes('whisper')
+                ? 'Local Whisper'
+                : 'Browser Speech'}
             </span>
           )}
         </div>
