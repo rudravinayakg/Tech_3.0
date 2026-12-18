@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SHIELD AI Companion</string>
+    <string name="notification_listener_label">SHIELD AI Scam Message Guard</string>
+    <string name="channel_analysis_name">Call &amp; Message Analysis</string>
+    <string name="channel_emergency_name">Emergency Scam Alerts</string>
+    <string name="analyzing_call_notification">SHIELD AI analyzing this call…</string>
+    <string name="overlay_badge">SHIELD AI • DIGITAL ARREST WARNING</string>
+    <string name="overlay_warning_text">any police or any cybers will not call like this</string>
+    <string name="spam_logo_desc">Spam Call Warning Logo</string>
+    <string name="overlay_helpline_note">Do not transfer money or share OTPs. Call 1930 for Cybercrime Helpline.</string>
+    <string name="btn_end_call">End Call</string>
+    <string name="btn_report_spam">Report Spam</string>
+    <string name="btn_dismiss">Dismiss</string>
+</resources>

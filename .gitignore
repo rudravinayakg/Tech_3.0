@@ -20,6 +20,9 @@ env/
 # Build outputs
 frontend/dist/
 frontend/build/
+android-companion/.gradle/
+android-companion/build/
+android-companion/app/build/
 backend/uploads/*
 !backend/uploads/.gitkeep
 

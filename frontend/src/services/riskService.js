@@ -107,6 +107,7 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
         : 'No coercive or digital-arrest scam indicators detected.'),
     recommendations: recs,
     audioTranscription: raw?.audioTranscription || null,
+    faceAuthenticity: raw?.faceAuthenticity || null,
     isDemo: Boolean(raw?.isDemo),
     analyzedAt: raw?.analyzedAt || new Date().toISOString(),
   };

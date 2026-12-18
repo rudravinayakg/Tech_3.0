@@ -1,0 +1,26 @@
+{
+  "enabled": true,
+  "sample_fps": 3,
+  "max_frame_budget_ms": 150,
+  "rolling_window_seconds": 12.0,
+  "enable_user_distress_camera": false,
+  "baseline": {
+    "normal_blink_rate_min_per_min": 15.0,
+    "normal_blink_rate_max_per_min": 20.0,
+    "low_blink_rate_threshold_per_min": 5.0,
+    "ear_blink_threshold": 0.21,
+    "regular_blink_cv_threshold": 0.08,
+    "expression_variance_threshold": 0.015,
+    "speech_energy_active_threshold": 0.15,
+    "lip_audio_corr_threshold": 0.35,
+    "artifact_flicker_threshold": 0.30,
+    "head_pose_jitter_threshold": 0.25,
+    "static_emblem_variance_threshold": 0.01,
+    "emblem_edge_sharpness_threshold": 0.65
+  },
+  "fusion": {
+    "face_weight": 0.18,
+    "min_scam_score_to_fuse": 30,
+    "full_screen_alert_threshold": 65
+  }
+}

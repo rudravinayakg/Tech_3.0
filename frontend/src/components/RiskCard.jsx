@@ -150,6 +150,26 @@ export default function RiskCard({ analysis }) {
         )}
       </div>
 
+      {/* Face & Video Emblem Authenticity Signals (when present) */}
+      {analysis.faceAuthenticity?.applied && (
+        <div className="risk-section">
+          <div className="section-label">
+            Video Authenticity Check (Face: {analysis.faceAuthenticity.faceRiskScore ?? 0}/100
+            {analysis.faceAuthenticity.emblemRiskScore
+              ? ` • Emblem/Backdrop: ${analysis.faceAuthenticity.emblemRiskScore}/100`
+              : ''}
+            )
+          </div>
+          {analysis.faceAuthenticity.reasons?.length > 0 && (
+            <ul className="recommendation-list">
+              {analysis.faceAuthenticity.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {/* Explanation & Contextual Summary */}
       <div className="risk-section">
         <div className="section-label">Reason for Warning</div>
