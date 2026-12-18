@@ -1,0 +1,5 @@
+# Core analyzer, fusion, pipeline, debug overlay, and unit tests run on Python 3.10+ stdlib.
+# Optional on-device vision/camera dependencies:
+mediapipe>=0.10.14
+opencv-python>=4.9.0
+numpy>=1.26.0

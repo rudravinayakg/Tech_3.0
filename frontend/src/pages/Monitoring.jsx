@@ -13,9 +13,14 @@ import {
   Upload,
   FileAudio,
   Power,
+  Video,
+  VideoOff,
+  Monitor,
+  ScanFace,
 } from 'lucide-react';
 import { useShield } from '../context/ShieldContext';
 import { useMicrophone } from '../hooks/useMicrophone';
+import { useFaceMonitor } from '../hooks/useFaceMonitor';
 import { getSocket } from '../services/socketService';
 
 const SAMPLE_CONVERSATIONS = [
@@ -49,6 +54,7 @@ export default function Monitoring() {
     analyzeText,
     analyzeAudio,
     latestAnalysis,
+    setFaceMonitorContext,
   } = useShield();
 
   const [manualText, setManualText] = useState('');
@@ -57,7 +63,50 @@ export default function Monitoring() {
   const [audioBusy, setAudioBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [error, setError] = useState('');
+  const [fuseFaceSignals, setFuseFaceSignals] = useState(true);
   const fileInputRef = useRef(null);
+  const videoFileInputRef = useRef(null);
+
+  const {
+    videoRef,
+    overlayCanvasRef,
+    isActive: isFaceActive,
+    sourceMode: faceSourceMode,
+    error: faceError,
+    metrics: faceMetrics,
+    startWebcam,
+    startScreenShare,
+    startVideoFile,
+    stopFaceMonitor,
+  } = useFaceMonitor();
+
+  useEffect(() => {
+    if (isFaceActive && fuseFaceSignals && faceMetrics.faceDetected) {
+      setFaceMonitorContext({
+        faceRiskScore: faceMetrics.faceRiskScore,
+        faceReasons: faceMetrics.humanReasons,
+        movementLevel: faceMetrics.movementLevel,
+        expressionState: faceMetrics.expressionState,
+      });
+    } else {
+      setFaceMonitorContext(null);
+    }
+  }, [
+    isFaceActive,
+    fuseFaceSignals,
+    faceMetrics.faceDetected,
+    faceMetrics.faceRiskScore,
+    faceMetrics.humanReasons,
+    faceMetrics.movementLevel,
+    faceMetrics.expressionState,
+    setFaceMonitorContext,
+  ]);
+
+  const handleVideoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await startVideoFile(file);
+  };
 
   const handleRecordedAudioReady = async (file, spokenText) => {
     if (!file || file.size === 0 || !protectionOn) return;
@@ -421,6 +470,176 @@ export default function Monitoring() {
               </button>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Face Movement & Expression Monitor Card */}
+      <div className="card">
+        <div className="card-header-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+            <ScanFace size={20} style={{ color: 'var(--royal)' }} />
+            <h3 style={{ margin: 0 }}>Face Movement &amp; Expression Check</h3>
+          </div>
+          <span className={`pill ${isFaceActive ? 'pill-active' : 'pill-idle'}`}>
+            {isFaceActive ? (
+              <>
+                <Video size={14} className="pulse-icon" />
+                {faceSourceMode === 'screen'
+                  ? 'Call Screen Active'
+                  : faceSourceMode === 'video_file'
+                  ? 'Video File Active'
+                  : 'Camera Active'}
+              </>
+            ) : (
+              <>
+                <VideoOff size={14} />
+                Video Inactive
+              </>
+            )}
+          </span>
+        </div>
+
+        <p className="muted" style={{ marginTop: 0 }}>
+          Monitors live head movements, blink activity, and facial expressions (neutral, speaking,
+          tense/furrowed, smiling, or frozen/static) on your webcam, shared call window, or a video clip.
+        </p>
+
+        <div className="row-actions" style={{ marginBottom: '0.9rem' }}>
+          <button type="button" className="btn btn-primary" onClick={startWebcam}>
+            <Video size={16} />
+            Start Webcam
+          </button>
+          <button type="button" className="btn btn-outline" onClick={startScreenShare}>
+            <Monitor size={16} />
+            Share Call Screen
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => videoFileInputRef.current?.click()}
+          >
+            <Upload size={16} />
+            Test Video File
+          </button>
+          <input
+            ref={videoFileInputRef}
+            type="file"
+            accept="video/*,.mp4,.webm,.mov"
+            onChange={handleVideoFileChange}
+            style={{ display: 'none' }}
+          />
+          {isFaceActive && (
+            <button type="button" className="btn btn-danger" onClick={stopFaceMonitor}>
+              <VideoOff size={16} />
+              Stop Video Check
+            </button>
+          )}
+        </div>
+
+        {faceError && <div className="alert-inline alert-error">{faceError}</div>}
+
+        <div className="face-monitor-grid">
+          <div className="face-video-stage">
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              className="face-video-el"
+              style={{ display: isFaceActive ? 'block' : 'none' }}
+            />
+            <canvas
+              ref={overlayCanvasRef}
+              className="face-overlay-canvas"
+              style={{ display: isFaceActive ? 'block' : 'none' }}
+            />
+            {!isFaceActive && (
+              <div className="face-video-placeholder">
+                <ScanFace size={34} style={{ opacity: 0.6 }} />
+                <span>Start Webcam, Share Call Screen, or upload a video clip to inspect face movements &amp; expressions.</span>
+              </div>
+            )}
+          </div>
+
+          <div className="face-telemetry-panel">
+            <div className="mic-status-grid" style={{ marginBottom: '0.85rem' }}>
+              <div className="mic-meta-item">
+                <span className="muted">Face Movement</span>
+                <strong>{faceMetrics.movementLevel}</strong>
+                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                  {faceMetrics.headDirection}
+                </span>
+              </div>
+              <div className="mic-meta-item">
+                <span className="muted">Facial Expression</span>
+                <strong>{faceMetrics.expressionState}</strong>
+                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                  Var: {faceMetrics.expressionVariance}
+                </span>
+              </div>
+              <div className="mic-meta-item">
+                <span className="muted">Blinks / Face Risk</span>
+                <strong>
+                  {faceMetrics.blinkCount} ({faceMetrics.blinkRatePerMin}/m)
+                </strong>
+                <span className="muted" style={{ fontSize: '0.75rem' }}>
+                  Risk: {faceMetrics.faceRiskScore}/100
+                </span>
+              </div>
+            </div>
+
+            <div className="face-bars-row">
+              <div>
+                <div className="section-label">Movement Intensity</div>
+                <div className="face-sparkline">
+                  {(faceMetrics.movementHistory.length > 0 ? faceMetrics.movementHistory : [0]).map((val, i) => (
+                    <span
+                      key={`mv-${i}`}
+                      className="face-spark-bar spark-blue"
+                      style={{ height: `${Math.max(12, Math.round(val * 100))}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="section-label">Mouth &amp; Speech Motion</div>
+                <div className="face-sparkline">
+                  {(faceMetrics.mouthHistory.length > 0 ? faceMetrics.mouthHistory : [0]).map((val, i) => (
+                    <span
+                      key={`mo-${i}`}
+                      className="face-spark-bar spark-green"
+                      style={{ height: `${Math.max(12, Math.round(val * 100))}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {faceMetrics.reasonTags.length > 0 ? (
+              <div className="alert-inline alert-error" style={{ marginTop: '0.75rem', flexDirection: 'column', alignItems: 'flex-start', gap: '0.25rem' }}>
+                <strong>Visual Anomalies ({faceMetrics.reasonTags.join(', ')})</strong>
+                {faceMetrics.humanReasons.map((msg) => (
+                  <span key={msg} style={{ fontSize: '0.84rem' }}>{msg}</span>
+                ))}
+              </div>
+            ) : (
+              <div className="muted" style={{ fontSize: '0.82rem', marginTop: '0.75rem' }}>
+                {isFaceActive
+                  ? faceMetrics.faceDetected
+                    ? `Tracking via ${faceMetrics.detectorMode} (${faceMetrics.windowFrames} frames in rolling 12s window).`
+                    : 'No face currently detected in frame.'
+                  : 'All video frames stay strictly in browser memory and are never uploaded.'}
+              </div>
+            )}
+
+            <label className="checkbox-row" style={{ marginTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={fuseFaceSignals}
+                onChange={(e) => setFuseFaceSignals(e.target.checked)}
+              />
+              <span>Include live face movement &amp; expression signals in AI risk analysis</span>
+            </label>
+          </div>
         </div>
       </div>
 

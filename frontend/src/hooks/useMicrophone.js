@@ -72,6 +72,19 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady, onRecordingChan
   useEffect(() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     setSpeechSupported(Boolean(SR));
+
+    if (navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'microphone' })
+        .then((status) => {
+          setPermissionState(status.state);
+          status.onchange = () => setPermissionState(status.state);
+        })
+        .catch(() => {
+          // Permissions API for microphone is not supported in all browsers
+        });
+    }
+
     return () => {
       stopRecording();
     };
@@ -79,46 +92,78 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady, onRecordingChan
 
   const startRecording = useCallback(async () => {
     setError('');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Microphone capture is not supported in this browser (requires HTTPS or localhost).');
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError(
+        'Microphone capture requires a secure context. Please open the app via http://localhost:5173 or HTTPS.'
+      );
       return false;
     }
 
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      setPermissionState('granted');
-      streamRef.current = stream;
-      chunksRef.current = [];
-      liveTextRef.current = '';
-      setLiveSpeechText('');
-      isRecordingRef.current = true;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      isRecordingRef.current = false;
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setPermissionState('denied');
+        setError('Microphone permission was denied. Allow microphone access in your browser site settings.');
+      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+        setError('No microphone device found. Connect a microphone and try again.');
+      } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
+        setError('Microphone is currently in use by another application or could not be accessed.');
+      } else {
+        setError(err?.message || 'Unable to access microphone.');
+      }
+      return false;
+    }
 
-      stopLevelMonitorRef.current = createAudioLevelMonitor(stream, setAudioLevel);
+    setPermissionState('granted');
+    streamRef.current = stream;
+    chunksRef.current = [];
+    liveTextRef.current = '';
+    setLiveSpeechText('');
+    isRecordingRef.current = true;
 
-      const recorder = new MediaRecorder(stream);
-      recorderRef.current = recorder;
+    stopLevelMonitorRef.current = createAudioLevelMonitor(stream, setAudioLevel);
 
-      recorder.ondataavailable = (event) => {
-        if (event.data && event.data.size > 0) {
-          chunksRef.current.push(event.data);
-        }
-      };
+    if (typeof MediaRecorder !== 'undefined') {
+      try {
+        const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+        const supportedType = preferredTypes.find(
+          (t) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t)
+        );
+        const recorder = supportedType
+          ? new MediaRecorder(stream, { mimeType: supportedType })
+          : new MediaRecorder(stream);
 
-      recorder.onstop = () => {
-        const shouldSkip = skipNextAudioReadyRef.current;
-        skipNextAudioReadyRef.current = false;
-        if (!shouldSkip && chunksRef.current.length > 0 && onAudioReadyRef.current) {
-          const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-          const file = new File([blob], `mic-session-${Date.now()}.webm`, { type: blob.type });
-          onAudioReadyRef.current(file, liveTextRef.current);
-        }
-      };
+        recorderRef.current = recorder;
 
-      recorder.start(1000);
+        recorder.ondataavailable = (event) => {
+          if (event.data && event.data.size > 0) {
+            chunksRef.current.push(event.data);
+          }
+        };
 
-      // Start Web Speech API live captioning when supported (Chrome/Edge)
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SR) {
+        recorder.onstop = () => {
+          const shouldSkip = skipNextAudioReadyRef.current;
+          skipNextAudioReadyRef.current = false;
+          if (!shouldSkip && chunksRef.current.length > 0 && onAudioReadyRef.current) {
+            const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+            const file = new File([blob], `mic-session-${Date.now()}.webm`, { type: blob.type });
+            onAudioReadyRef.current(file, liveTextRef.current);
+          }
+        };
+
+        recorder.start(1000);
+      } catch (recErr) {
+        console.warn('[useMicrophone] MediaRecorder unavailable:', recErr);
+      }
+    }
+
+    // Start Web Speech API live captioning when supported (Chrome/Edge)
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) {
+      try {
         const recognition = new SR();
         recognition.continuous = true;
         recognition.interimResults = true;
@@ -143,7 +188,7 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady, onRecordingChan
         };
 
         recognition.onerror = () => {
-          // SpeechRecognition may pause on silence; MediaRecorder still captures audio
+          // SpeechRecognition may pause on silence or network; MediaRecorder still captures audio
         };
 
         recognition.onend = () => {
@@ -158,17 +203,14 @@ export function useMicrophone({ onTranscriptChunk, onAudioReady, onRecordingChan
 
         recognition.start();
         recognitionRef.current = recognition;
+      } catch (srErr) {
+        console.warn('[useMicrophone] SpeechRecognition failed to start:', srErr);
       }
-
-      setIsRecording(true);
-      onRecordingChangeRef.current?.(true);
-      return true;
-    } catch (err) {
-      isRecordingRef.current = false;
-      setPermissionState('denied');
-      setError(err.message || 'Microphone permission was denied.');
-      return false;
     }
+
+    setIsRecording(true);
+    onRecordingChangeRef.current?.(true);
+    return true;
   }, []);
 
   const clearLiveSpeechText = useCallback(() => {

@@ -131,6 +131,7 @@ export function normalizeRiskResult(raw, fallbackTranscript = '') {
         : 'No coercive or digital-arrest scam indicators detected.'),
     recommendations: recs,
     audioTranscription: raw?.audioTranscription || null,
+    faceAuthenticity: raw?.faceAuthenticity || null,
     isDemo: Boolean(raw?.isDemo),
     analyzedAt: raw?.analyzedAt || new Date().toISOString(),
   };
@@ -236,7 +237,7 @@ function defaultRecommendations(riskLevel) {
  * Demonstration-only risk estimator used when AI/ML backend is not connected.
  * Replace or bypass by connecting Member 3's AI/ML endpoint.
  */
-export function runDemoRiskAnalysis(transcript) {
+export function runDemoRiskAnalysis(transcript, faceContext = null) {
   const text = (transcript || '').trim();
   const lower = text.toLowerCase();
 
@@ -317,13 +318,38 @@ export function runDemoRiskAnalysis(transcript) {
       ? `Demo result: Detected ${matched.length} potentially coercive or impersonation indicator(s). Connect AI/ML backend for full NLP scoring.`
       : 'Demo result: No obvious scam indicators found in sample text.';
 
+  let finalScore = score;
+  let finalLevel = riskLevel;
+  let faceAuthenticity = null;
+  if (
+    faceContext &&
+    (faceContext.faceRiskScore !== undefined && faceContext.faceRiskScore !== null)
+  ) {
+    const faceScore = Math.max(0, Math.min(100, Number(faceContext.faceRiskScore || 0)));
+    const reasons = Array.isArray(faceContext.faceReasons) ? faceContext.faceReasons : [];
+    const applied = score >= 30 && faceScore > 0;
+    if (applied) {
+      finalScore = Math.min(100, score + Math.round(faceScore * 0.18));
+      finalLevel = finalScore >= 70 ? 'HIGH' : finalScore >= 35 ? 'MEDIUM' : 'LOW';
+    }
+    faceAuthenticity = {
+      faceRiskScore: faceScore,
+      emblemRiskScore: Number(faceContext.emblemRiskScore || 0),
+      applied,
+      reasons: applied ? reasons : [],
+      movementLevel: faceContext.movementLevel || '',
+      expressionState: faceContext.expressionState || '',
+    };
+  }
+
   return normalizeRiskResult({
     transcript: text,
-    riskScore: score,
-    riskLevel,
+    riskScore: finalScore,
+    riskLevel: finalLevel,
     suspiciousPhrases: matched,
     explanation,
-    recommendations: defaultRecommendations(riskLevel),
+    recommendations: defaultRecommendations(finalLevel),
+    faceAuthenticity,
     isDemo: true,
   });
 }
@@ -331,10 +357,13 @@ export function runDemoRiskAnalysis(transcript) {
 /**
  * Analyze conversation text via backend AI endpoint, with demo fallback if backend is offline.
  */
-export async function analyzeConversation(transcript, { source = 'text_input', sessionId } = {}) {
+export async function analyzeConversation(
+  transcript,
+  { source = 'text_input', sessionId, faceContext = null } = {}
+) {
   const isOfflineDemoSession = localStorage.getItem('dacs_demo') === 'true';
   if (isOfflineDemoSession) {
-    const analysis = runDemoRiskAnalysis(transcript);
+    const analysis = runDemoRiskAnalysis(transcript, faceContext);
     return {
       analysis,
       alert: null,
@@ -343,27 +372,57 @@ export async function analyzeConversation(transcript, { source = 'text_input', s
     };
   }
 
-  const { data } = await apiClient.post('/analysis/text', {
+  const payload = {
     text: transcript,
     source,
     sessionId,
-  });
+  };
+  if (
+    faceContext &&
+    (faceContext.faceRiskScore !== undefined || faceContext.emblemRiskScore !== undefined)
+  ) {
+    if (faceContext.faceRiskScore !== undefined && faceContext.faceRiskScore !== null) {
+      payload.faceRiskScore = Math.round(Number(faceContext.faceRiskScore));
+    }
+    if (faceContext.emblemRiskScore !== undefined && faceContext.emblemRiskScore !== null) {
+      payload.emblemRiskScore = Math.round(Number(faceContext.emblemRiskScore));
+    }
+    if (Array.isArray(faceContext.faceReasons)) {
+      payload.faceReasons = faceContext.faceReasons;
+    }
+  }
+
+  const { data } = await apiClient.post('/analysis/text', payload);
   if (!data || typeof data !== 'object' || (!data.analysis && data.riskScore === undefined)) {
     throw new Error('Malformed analysis response from server.');
   }
   const rawAnalysis = data.analysis || data;
+  const normalized = normalizeRiskResult(
+    {
+      ...rawAnalysis,
+      incidentId: data.incidentId || rawAnalysis?.incidentId || null,
+      sessionId: sessionId || rawAnalysis?.sessionId || null,
+      confidenceScore: data.confidenceScore ?? rawAnalysis?.confidenceScore,
+      evidence: data.evidence ?? rawAnalysis?.evidence,
+      isDemo: false,
+    },
+    transcript
+  );
+  if (faceContext && (faceContext.movementLevel || faceContext.expressionState)) {
+    normalized.faceAuthenticity = {
+      ...(normalized.faceAuthenticity || {
+        faceRiskScore: Math.round(Number(faceContext.faceRiskScore || 0)),
+        emblemRiskScore: Math.round(Number(faceContext.emblemRiskScore || 0)),
+        applied: false,
+        reasons: [],
+      }),
+      movementLevel: faceContext.movementLevel || '',
+      expressionState: faceContext.expressionState || '',
+      observedReasons: Array.isArray(faceContext.faceReasons) ? faceContext.faceReasons : [],
+    };
+  }
   return {
-    analysis: normalizeRiskResult(
-      {
-        ...rawAnalysis,
-        incidentId: data.incidentId || rawAnalysis?.incidentId || null,
-        sessionId: sessionId || rawAnalysis?.sessionId || null,
-        confidenceScore: data.confidenceScore ?? rawAnalysis?.confidenceScore,
-        evidence: data.evidence ?? rawAnalysis?.evidence,
-        isDemo: false,
-      },
-      transcript
-    ),
+    analysis: normalized,
     alert: data.alert || null,
     incidentId: data.incidentId || null,
     deduplicated: Boolean(data.deduplicated),

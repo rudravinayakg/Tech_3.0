@@ -147,3 +147,25 @@ def compute_risk_assessment(
         actions = DEFAULT_SAFE_ACTIONS
 
     return risk_score, risk_level, is_coercion, summary, categories_out, actions
+
+
+def fuse_face_risk(
+    base_risk_score: int,
+    face_risk_score: int,
+    face_reasons: List[str],
+    weight: float = 0.18,
+    min_scam_score: int = 30,
+) -> Tuple[int, RiskLevel, bool, List[str]]:
+    """
+    Fuse on-device FaceRiskScore (0-100) into base coercion risk score with a small weight (~18%).
+    Never triggers a warning alone; only raises the score when scam language is already detected.
+    """
+    base = max(0, min(100, int(base_risk_score)))
+    face = max(0, min(100, int(face_risk_score)))
+    if base < min_scam_score:
+        level: RiskLevel = "Low"
+        return base, level, False, []
+
+    fused = min(100, base + round(face * weight))
+    level = "High" if fused >= 70 else "Medium" if fused >= 30 else "Low"
+    return fused, level, True, list(face_reasons)

@@ -168,6 +168,7 @@ export function ShieldProvider({ children }) {
     const stored = readStoredUser();
     return readStoredWarning(stored?.id || stored?._id);
   });
+  const [faceMonitorContext, setFaceMonitorContext] = useState(null);
   const acknowledgedMapRef = useRef(new Map());
   const [privacySettings, setPrivacySettings] = useState(() => {
     const stored = readStoredUser();
@@ -628,11 +629,13 @@ export function ShieldProvider({ children }) {
   }, [activeSession, activeWarning]);
 
   const analyzeText = useCallback(
-    async (text, source = 'text_input') => {
+    async (text, source = 'text_input', overrideFaceContext = null) => {
       const sessionId = activeSession?.id || activeSession?._id || null;
+      const effectiveFaceContext = overrideFaceContext || faceMonitorContext;
       const res = await analyzeConversation(text, {
         source,
         sessionId,
+        faceContext: effectiveFaceContext,
       });
       setLatestAnalysis(res.analysis);
 
@@ -669,7 +672,13 @@ export function ShieldProvider({ children }) {
 
       return res;
     },
-    [activeSession, privacySettings.storeLocalHistory, refreshData, triggerWarningFromPayload]
+    [
+      activeSession,
+      faceMonitorContext,
+      privacySettings.storeLocalHistory,
+      refreshData,
+      triggerWarningFromPayload,
+    ]
   );
 
   const updateIncidentItem = useCallback(async (id, payload) => {
@@ -679,11 +688,13 @@ export function ShieldProvider({ children }) {
   }, []);
 
   const analyzeAudio = useCallback(
-    async (file, fallbackTranscript = '') => {
+    async (file, fallbackTranscript = '', overrideFaceContext = null) => {
       const sessionId = activeSession?.id || activeSession?._id || null;
+      const effectiveFaceContext = overrideFaceContext || faceMonitorContext;
       const res = await submitAudioForAnalysis(file, {
         sessionId,
         fallbackTranscript,
+        faceContext: effectiveFaceContext,
       });
       const transcriptText = res.transcription?.transcript || fallbackTranscript;
       const normalized = normalizeRiskResult(
@@ -698,6 +709,21 @@ export function ShieldProvider({ children }) {
         },
         transcriptText
       );
+      if (effectiveFaceContext && (effectiveFaceContext.movementLevel || effectiveFaceContext.expressionState)) {
+        normalized.faceAuthenticity = {
+          ...(normalized.faceAuthenticity || {
+            faceRiskScore: Math.round(Number(effectiveFaceContext.faceRiskScore || 0)),
+            emblemRiskScore: Math.round(Number(effectiveFaceContext.emblemRiskScore || 0)),
+            applied: false,
+            reasons: [],
+          }),
+          movementLevel: effectiveFaceContext.movementLevel || '',
+          expressionState: effectiveFaceContext.expressionState || '',
+          observedReasons: Array.isArray(effectiveFaceContext.faceReasons)
+            ? effectiveFaceContext.faceReasons
+            : [],
+        };
+      }
       setLatestAnalysis(normalized);
 
       if (normalized.riskLevel === 'HIGH' || normalized.riskLevel === 'MEDIUM') {
@@ -715,7 +741,7 @@ export function ShieldProvider({ children }) {
       await refreshData();
       return { ...res, analysis: normalized };
     },
-    [activeSession, refreshData, triggerWarningFromPayload]
+    [activeSession, faceMonitorContext, refreshData, triggerWarningFromPayload]
   );
 
   const addContactItem = useCallback(async (payload) => {
@@ -887,6 +913,8 @@ export function ShieldProvider({ children }) {
         setActiveWarning,
         acknowledgeWarning,
         stopMonitoringFromWarning,
+        faceMonitorContext,
+        setFaceMonitorContext,
         notifPermission,
         enableNotifications,
         privacySettings,

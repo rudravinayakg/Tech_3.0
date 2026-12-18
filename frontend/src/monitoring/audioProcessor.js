@@ -8,28 +8,42 @@ export function createAudioLevelMonitor(stream, onLevel) {
     return () => {};
   }
 
-  const audioCtx = new AudioCtx();
-  const source = audioCtx.createMediaStreamSource(stream);
-  const analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 256;
-  source.connect(analyser);
-
-  const dataArray = new Uint8Array(analyser.frequencyBinCount);
+  let audioCtx;
+  let source;
   let rafId = null;
 
-  function tick() {
-    analyser.getByteFrequencyData(dataArray);
-    const avg = dataArray.reduce((sum, v) => sum + v, 0) / dataArray.length;
-    const normalized = Math.min(100, Math.round((avg / 128) * 100));
-    onLevel(normalized);
-    rafId = requestAnimationFrame(tick);
-  }
+  try {
+    audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    source = audioCtx.createMediaStreamSource(stream);
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    source.connect(analyser);
 
-  tick();
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+    function tick() {
+      analyser.getByteFrequencyData(dataArray);
+      const avg = dataArray.reduce((sum, v) => sum + v, 0) / dataArray.length;
+      const normalized = Math.min(100, Math.round((avg / 128) * 100));
+      onLevel(normalized);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    tick();
+  } catch {
+    return () => {};
+  }
 
   return () => {
     if (rafId) cancelAnimationFrame(rafId);
-    source.disconnect();
-    audioCtx.close().catch(() => {});
+    try {
+      source?.disconnect();
+    } catch {
+      // ignore
+    }
+    audioCtx?.close().catch(() => {});
   };
 }

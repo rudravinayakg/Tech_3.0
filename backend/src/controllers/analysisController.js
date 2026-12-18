@@ -294,12 +294,17 @@ export async function persistAndEmitAnalysis({
 
 export async function analyzeText(req, res, next) {
   try {
-    const { text, source = 'text_input', sessionId } = req.body || {};
+    const { text, source = 'text_input', sessionId, faceRiskScore, emblemRiskScore, faceReasons } =
+      req.body || {};
     if (!text || !String(text).trim()) {
       return res.status(400).json({ error: 'text is required for analysis.' });
     }
 
-    const analysis = await analyzeTextWithAI(String(text).trim(), source);
+    const hasVisual =
+      (faceRiskScore !== undefined && faceRiskScore !== null) ||
+      (emblemRiskScore !== undefined && emblemRiskScore !== null);
+    const faceContext = hasVisual ? { faceRiskScore, emblemRiskScore, faceReasons } : null;
+    const analysis = await analyzeTextWithAI(String(text).trim(), source, faceContext);
     const { incident, alert, confidenceScore, evidence, threatLabels, severityTier, deduplicated } =
       await persistAndEmitAnalysis({
         userId: req.user.id,
@@ -333,7 +338,14 @@ export async function analyzeAudio(req, res, next) {
       return res.status(400).json({ error: 'Audio file field "audio" is required.' });
     }
 
-    const { sessionId, fallbackTranscript, source = 'audio_upload' } = req.body || {};
+    const {
+      sessionId,
+      fallbackTranscript,
+      source = 'audio_upload',
+      faceRiskScore,
+      emblemRiskScore,
+      faceReasons
+    } = req.body || {};
     const transcription = await transcribeAudioWithAI(
       file.path,
       file.originalname,
@@ -341,7 +353,23 @@ export async function analyzeAudio(req, res, next) {
       fallbackTranscript
     );
 
-    const analysis = await analyzeTextWithAI(transcription.transcript, source);
+    const parsedFaceReasons =
+      typeof faceReasons === 'string'
+        ? faceReasons.split(',').map((s) => s.trim()).filter(Boolean)
+        : Array.isArray(faceReasons)
+        ? faceReasons
+        : [];
+    const hasVisual =
+      (faceRiskScore !== undefined && faceRiskScore !== null) ||
+      (emblemRiskScore !== undefined && emblemRiskScore !== null);
+    const faceContext = hasVisual
+      ? {
+          faceRiskScore: faceRiskScore !== undefined ? Number(faceRiskScore) : undefined,
+          emblemRiskScore: emblemRiskScore !== undefined ? Number(emblemRiskScore) : undefined,
+          faceReasons: parsedFaceReasons
+        }
+      : null;
+    const analysis = await analyzeTextWithAI(transcription.transcript, source, faceContext);
     const { incident, alert, confidenceScore, evidence, threatLabels, severityTier, deduplicated } =
       await persistAndEmitAnalysis({
         userId: req.user.id,

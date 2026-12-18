@@ -11,7 +11,7 @@ from app.audio.transcriber import (
 from app.detection.context_analyzer import analyze_context
 from app.detection.detector import detect_scam
 from app.preprocessing.text_cleaner import MAX_INPUT_CHARS, clean_text
-from app.risk_scoring.scorer import SCORE_NOTE, compute_risk_assessment
+from app.risk_scoring.scorer import SCORE_NOTE, compute_risk_assessment, fuse_face_risk
 
 router = APIRouter(prefix="/ai", tags=["AI Detection Engine"])
 
@@ -44,6 +44,23 @@ def analyze_text(payload: AnalyzeTextRequest):
         raw_detections, context_signals
     )
 
+    face_auth_meta = None
+    if payload.faceRiskScore is not None or payload.emblemRiskScore is not None:
+        combined_visual_score = max(payload.faceRiskScore or 0, payload.emblemRiskScore or 0)
+        fused_score, fused_level, applied, reasons = fuse_face_risk(
+            risk_score, combined_visual_score, payload.faceReasons
+        )
+        risk_score = fused_score
+        risk_level = fused_level
+        face_auth_meta = {
+            "faceRiskScore": payload.faceRiskScore or 0,
+            "emblemRiskScore": payload.emblemRiskScore or 0,
+            "applied": applied,
+            "reasons": reasons,
+        }
+        if applied and reasons:
+            summary = f"{summary} Video/Face signals: {'; '.join(reasons)}"
+
     if is_uncertain:
         overall_compat = "ambiguous"
         summary = "Insufficient context to determine if this is a scam. Verify the sender independently."
@@ -74,6 +91,7 @@ def analyze_text(payload: AnalyzeTextRequest):
         recommendations=actions,
         nlp_prediction=phase2_result["nlp_prediction"],
         metadata=phase2_result["metadata"],
+        faceAuthenticity=face_auth_meta,
     )
 
 

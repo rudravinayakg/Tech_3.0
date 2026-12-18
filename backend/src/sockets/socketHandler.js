@@ -67,11 +67,16 @@ export function registerSocketHandlers(io) {
       }
     });
 
-    socket.on('analysis:update', async ({ sessionId, text, source = 'live_call' } = {}) => {
+    socket.on('analysis:update', async ({ sessionId, text, source = 'live_call', faceRiskScore, emblemRiskScore, faceReasons } = {}) => {
       try {
         if (!text || !String(text).trim()) {
           return;
         }
+        const hasVisual =
+          (faceRiskScore !== undefined && faceRiskScore !== null) ||
+          (emblemRiskScore !== undefined && emblemRiskScore !== null);
+        const faceContext = hasVisual ? { faceRiskScore, emblemRiskScore, faceReasons } : null;
+
         if (userId) {
           const userRecord = await dataStore.findUserById(userId);
           if (userRecord && !userRecord.protectionEnabled) {
@@ -80,7 +85,7 @@ export function registerSocketHandlers(io) {
             });
             return;
           }
-          const analysis = await analyzeTextWithAI(String(text).trim(), source);
+          const analysis = await analyzeTextWithAI(String(text).trim(), source, faceContext);
           await persistAndEmitAnalysis({
             userId,
             sessionId,
@@ -90,7 +95,7 @@ export function registerSocketHandlers(io) {
           return;
         }
 
-        const analysis = await analyzeTextWithAI(String(text).trim(), source);
+        const analysis = await analyzeTextWithAI(String(text).trim(), source, faceContext);
         const threatLabels = (analysis.detectedCategories || []).map((c) => c.label);
         const severityTier = getRiskTier(analysis.riskScore);
         const confidences = (analysis.detectedCategories || [])
