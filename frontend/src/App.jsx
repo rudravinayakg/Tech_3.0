@@ -62,7 +62,11 @@ function ProtectedLayout() {
       <AlertModal
         isOpen={Boolean(activeWarning)}
         title={activeWarning?.title || 'High-Risk Coercion Warning'}
-        message={`Risk Score ${activeWarning?.riskScore ?? 0}/100 detected. Do NOT transfer money, share OTPs, or stay isolated on the call.`}
+        message={
+          activeWarning?.isVisualAlert
+            ? `Suspicious face movement or expression detected (Face Risk ${activeWarning?.riskScore ?? 0}/100). Verify the caller independently and do NOT share OTPs or transfer money.`
+            : `Risk Score ${activeWarning?.riskScore ?? 0}/100 detected. Do NOT transfer money, share OTPs, or stay isolated on the call.`
+        }
         confirmLabel="Alert Trusted Contacts"
         cancelLabel="Dismiss"
         variant="danger"
@@ -72,6 +76,13 @@ function ProtectedLayout() {
         }}
         onCancel={() => setActiveWarning(null)}
       >
+        {activeWarning?.reasons?.length > 0 && (
+          <ul className="recommendation-list" style={{ marginTop: '0.4rem', marginBottom: '0.4rem' }}>
+            {activeWarning.reasons.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        )}
         {activeWarning?.detectedLabels?.length > 0 && (
           <div className="phrase-chips" style={{ marginTop: '0.5rem' }}>
             {activeWarning.detectedLabels.map((lbl) => (

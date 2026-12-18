@@ -32,6 +32,15 @@ function readStoredUser() {
   }
 }
 
+function readStoredFaceReport() {
+  try {
+    const raw = localStorage.getItem('dacs_last_face_report');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ShieldProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('dacs_token') || '');
   const [user, setUser] = useState(readStoredUser);
@@ -47,7 +56,18 @@ export function ShieldProvider({ children }) {
   const [activeSpamAlert, setActiveSpamAlert] = useState(null);
   const [spamSoundEnabled, setSpamSoundEnabled] = useState(false);
   const [activeWarning, setActiveWarning] = useState(null);
-  const [faceMonitorContext, setFaceMonitorContext] = useState(null);
+  const [lastFaceReport, setLastFaceReportState] = useState(readStoredFaceReport);
+  const [isFaceStreamActive, setIsFaceStreamActive] = useState(false);
+  const [faceMonitorContext, setFaceMonitorContext] = useState(() => {
+    const saved = readStoredFaceReport();
+    if (!saved || !saved.faceDetected) return null;
+    return {
+      faceRiskScore: saved.faceRiskScore,
+      faceReasons: saved.humanReasons || [],
+      movementLevel: saved.movementLevel,
+      expressionState: saved.expressionState,
+    };
+  });
   const [privacySettings, setPrivacySettings] = useState({
     storeLocalHistory: true,
     requireEmergencyConfirm: true,
@@ -55,16 +75,72 @@ export function ShieldProvider({ children }) {
 
   const { permission: notifPermission, enableNotifications, notifyScam } = useNotifications();
 
+  const updateLastFaceReport = useCallback((report) => {
+    setLastFaceReportState(report);
+    try {
+      if (report) {
+        localStorage.setItem('dacs_last_face_report', JSON.stringify(report));
+      } else {
+        localStorage.removeItem('dacs_last_face_report');
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
+  const clearLastFaceReport = useCallback(() => {
+    setLastFaceReportState(null);
+    setFaceMonitorContext(null);
+    try {
+      localStorage.removeItem('dacs_last_face_report');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const triggerFaceSuspicionAlert = useCallback(
+    (faceReport) => {
+      if (!faceReport) return null;
+      const riskScore = Math.max(0, Math.min(100, Number(faceReport.faceRiskScore ?? 0)));
+      const tags = Array.isArray(faceReport.reasonTags) ? faceReport.reasonTags : [];
+      const reasons = Array.isArray(faceReport.humanReasons) ? faceReport.humanReasons : [];
+      const alertObj = {
+        id: `face-alert-${Date.now()}`,
+        title: 'Emergency Alert: Suspicious Face Movement / Expression',
+        riskScore,
+        riskLevel: riskScore >= 50 ? 'HIGH' : 'MEDIUM',
+        detectedLabels: tags,
+        reasons,
+        movementLevel: faceReport.movementLevel,
+        expressionState: faceReport.expressionState,
+        isVisualAlert: true,
+        createdAt: new Date().toISOString(),
+      };
+      setAlerts((prev) => [alertObj, ...prev].slice(0, 20));
+      setActiveWarning(alertObj);
+      playWarningSound();
+      notifyScam({
+        title: alertObj.title,
+        body: reasons[0] || `Face Risk ${riskScore}/100 (${tags.join(', ') || 'Suspicious pattern'})`,
+      });
+      return alertObj;
+    },
+    [notifyScam]
+  );
+
   const logout = useCallback(() => {
     localStorage.removeItem('dacs_token');
     localStorage.removeItem('dacs_user');
     localStorage.removeItem('dacs_demo');
+    localStorage.removeItem('dacs_last_face_report');
     setToken('');
     setUser(null);
     setIsDemoMode(false);
     setProtectionOn(false);
     setActiveSession(null);
     setActiveWarning(null);
+    setLastFaceReportState(null);
+    setFaceMonitorContext(null);
     disconnectSocket();
   }, []);
 
@@ -191,6 +267,9 @@ export function ShieldProvider({ children }) {
 
   const startMonitoring = useCallback(
     async (sourceType = 'microphone') => {
+      if (!isFaceStreamActive) {
+        clearLastFaceReport();
+      }
       const res = await startMonitoringSession({
         sourceType,
         deviceInfo: navigator.userAgent.slice(0, 80),
@@ -200,7 +279,7 @@ export function ShieldProvider({ children }) {
       emitMonitoringStatus({ active: true, sessionId: res.session?.id });
       return res.session;
     },
-    []
+    [clearLastFaceReport, isFaceStreamActive]
   );
 
   const stopMonitoring = useCallback(async () => {
@@ -365,14 +444,20 @@ export function ShieldProvider({ children }) {
     localStorage.removeItem('dacs_demo_incidents');
     localStorage.removeItem('dacs_demo_contacts');
     localStorage.removeItem('dacs_demo_spam_calls');
+    localStorage.removeItem('dacs_last_face_report');
     setIncidents([]);
     setAlerts([]);
     setTranscriptFeed([]);
     setSpamCallHistory([]);
+    setLastFaceReportState(null);
+    setFaceMonitorContext(null);
   }, []);
 
   const simulateIncomingCall = useCallback(
     (caseType = 'spam') => {
+      if (!isFaceStreamActive) {
+        clearLastFaceReport();
+      }
       const template = DEMO_CALL_CASES[caseType] || DEMO_CALL_CASES.spam;
       const simulatedCall = {
         ...template,
@@ -394,11 +479,14 @@ export function ShieldProvider({ children }) {
       }
       return simulatedCall;
     },
-    [spamSoundEnabled]
+    [clearLastFaceReport, isFaceStreamActive, spamSoundEnabled]
   );
 
   const checkCaller = useCallback(
     async (phoneNumber) => {
+      if (!isFaceStreamActive) {
+        clearLastFaceReport();
+      }
       const result = await checkCallerRisk(phoneNumber);
       setSpamCallHistory((prev) => {
         const updated = [result, ...prev];
@@ -413,7 +501,7 @@ export function ShieldProvider({ children }) {
       }
       return result;
     },
-    [spamSoundEnabled]
+    [clearLastFaceReport, isFaceStreamActive, spamSoundEnabled]
   );
 
   const reportSpamNumber = useCallback(async (callRecord) => {
@@ -473,6 +561,12 @@ export function ShieldProvider({ children }) {
         dismissSpamAlert,
         activeWarning,
         setActiveWarning,
+        lastFaceReport,
+        updateLastFaceReport,
+        clearLastFaceReport,
+        isFaceStreamActive,
+        setIsFaceStreamActive,
+        triggerFaceSuspicionAlert,
         faceMonitorContext,
         setFaceMonitorContext,
         notifPermission,
