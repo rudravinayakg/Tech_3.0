@@ -543,4 +543,31 @@ describe('Coercion Shield Backend REST API', () => {
       process.env.NODE_ENV = prevEnv;
     }
   });
+
+  it('Handles OPTIONS CORS preflight and validates POST /api/auth/login responses cleanly', async () => {
+    const preflight = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type,Authorization'
+      }
+    });
+    assert.ok(preflight.status === 204 || preflight.status === 200);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+
+    const badCreds = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'anita@example.com', password: 'wrong-password' })
+    });
+    assert.equal(badCreds.status, 401);
+
+    const missingFields = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: '' })
+    });
+    assert.equal(missingFields.status, 400);
+  });
 });

@@ -1,0 +1,93 @@
+{
+  "model_version": "3.0.0",
+  "dataset_version": "3.0.0",
+  "selected_algorithm": "calibrated_svc_C0.35",
+  "artifact_path": "coercion_classifier_v3.joblib",
+  "artifact_size_mb": 1.861,
+  "feature_dimensions": 25578,
+  "train_samples": 4700,
+  "val_samples": 925,
+  "fit_samples": 5625,
+  "test_samples": 944,
+  "categories": [
+    "arrest_imprisonment_threat",
+    "bank_verification_scam",
+    "call_isolation_instruction",
+    "cbi_ed_authority_claim",
+    "credential_otp_request",
+    "financial_demand",
+    "police_govt_impersonation",
+    "psychological_coercion",
+    "social_isolation_instruction",
+    "upi_payment_fraud",
+    "urgency_intimidation",
+    "video_surveillance_coercion"
+  ],
+  "label_classes": [
+    "normal",
+    "suspicious",
+    "uncertain"
+  ],
+  "validation_comparison": [
+    {
+      "name": "logreg_C0.5",
+      "fit_seconds": 2.493,
+      "val_accuracy": 0.9038,
+      "val_macro_f1": 0.8647,
+      "val_suspicious_precision": 0.8545,
+      "val_suspicious_recall": 0.998,
+      "val_safe_fpr": 0.1338,
+      "selection_score": 0.8446
+    },
+    {
+      "name": "logreg_C1.0",
+      "fit_seconds": 2.405,
+      "val_accuracy": 0.8995,
+      "val_macro_f1": 0.8497,
+      "val_suspicious_precision": 0.8476,
+      "val_suspicious_recall": 1.0,
+      "val_safe_fpr": 0.1271,
+      "selection_score": 0.8306
+    },
+    {
+      "name": "logreg_C2.0",
+      "fit_seconds": 2.446,
+      "val_accuracy": 0.8995,
+      "val_macro_f1": 0.8424,
+      "val_suspicious_precision": 0.849,
+      "val_suspicious_recall": 1.0,
+      "val_safe_fpr": 0.1137,
+      "selection_score": 0.8253
+    },
+    {
+      "name": "logreg_C4.0",
+      "fit_seconds": 2.179,
+      "val_accuracy": 0.9005,
+      "val_macro_f1": 0.8435,
+      "val_suspicious_precision": 0.849,
+      "val_suspicious_recall": 1.0,
+      "val_safe_fpr": 0.1104,
+      "selection_score": 0.827
+    },
+    {
+      "name": "calibrated_svc_C0.35",
+      "fit_seconds": 2.934,
+      "val_accuracy": 0.9503,
+      "val_macro_f1": 0.9419,
+      "val_suspicious_precision": 0.9183,
+      "val_suspicious_recall": 1.0,
+      "val_safe_fpr": 0.0936,
+      "selection_score": 0.9278
+    },
+    {
+      "name": "calibrated_svc_C0.75",
+      "fit_seconds": 2.985,
+      "val_accuracy": 0.9492,
+      "val_macro_f1": 0.9409,
+      "val_suspicious_precision": 0.9167,
+      "val_suspicious_recall": 1.0,
+      "val_safe_fpr": 0.097,
+      "selection_score": 0.9264
+    }
+  ]
+}

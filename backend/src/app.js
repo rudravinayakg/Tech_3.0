@@ -36,7 +36,9 @@ export function buildCorsOriginChecker() {
     ) {
       return callback(null, true);
     }
-    return callback(new Error(`Origin ${origin} not allowed by CORS`));
+    const corsErr = new Error(`Origin ${origin} not allowed by CORS`);
+    corsErr.status = 403;
+    return callback(corsErr);
   };
 }
 
@@ -44,13 +46,16 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1);
 
+  const corsOptions = {
+    origin: buildCorsOriginChecker(),
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true
+  };
+
   app.use(helmet({ crossOriginResourcePolicy: false }));
-  app.use(
-    cors({
-      origin: buildCorsOriginChecker(),
-      credentials: true
-    })
-  );
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
   app.use(express.json({ limit: '2mb' }));
 
   const authRateLimiter = createRateLimiter({

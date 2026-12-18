@@ -35,12 +35,12 @@ def test_three_way_held_out_evaluation_metrics():
     assert report["hybrid"]["binary_scam_vs_non_scam"]["false_negatives"] == 0
 
 
-def test_saved_v2_artifact_loaded_for_inference():
+def test_saved_v3_artifact_loaded_for_inference():
     res = detect_scam("I am from CBI. Share your OTP immediately.")
     nlp = res["nlp_prediction"]
     assert nlp["available"] is True
     assert nlp["artifact_loaded"] is True
-    assert nlp["model_version"] == "2.0.0"
+    assert nlp["model_version"] == "3.0.0"
     assert nlp["predicted_label"] == "suspicious"
     assert isinstance(nlp["predicted_categories"], dict)
 

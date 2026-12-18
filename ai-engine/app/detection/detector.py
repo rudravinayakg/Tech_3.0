@@ -169,10 +169,9 @@ def detect_scam(text: object) -> Dict[str, Any]:
     )
 
     # Semantic ML backup: catch genuine unseen coercion phrasing missed by regex rules,
-    # strictly gated against benign/reported/quoted/negated/ambiguous frames.
+    # strictly gated against benign/reported/quoted/negated frames.
     if (
         not raw_detections
-        and not is_ambiguous
         and not has_non_coercive_frame
         and nlp_signal.get("available")
         and nlp_signal.get("predicted_label") == "suspicious"
@@ -180,11 +179,13 @@ def detect_scam(text: object) -> Dict[str, Any]:
         probs = nlp_signal.get("probabilities", {})
         p_susp = float(probs.get("suspicious", 0.0))
         p_norm = float(probs.get("normal", 0.0))
-        if p_susp >= 0.72 and (p_susp - p_norm) >= 0.30:
+        strong_unambig = not is_ambiguous and p_susp >= 0.70 and (p_susp - p_norm) >= 0.28
+        override_ambig = is_ambiguous and p_susp >= 0.78 and (p_susp - p_norm) >= 0.45
+        if strong_unambig or override_ambig:
             raw_detections.append(
                 {
                     "spec": _ML_BACKUP_SPEC,
-                    "confidence": round(min(0.85, p_susp), 2),
+                    "confidence": round(min(0.88, p_susp), 2),
                     "matchedPhrases": [sentences[0][:120] if sentences else cleaned[:120]],
                     "sentenceReferences": [{"sentence_index": 1, "sentence": sentences[0]}] if sentences else [],
                 }

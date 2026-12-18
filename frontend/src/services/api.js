@@ -10,8 +10,34 @@ import axios from 'axios';
  * Note for Member 2 (Backend Developer):
  * Proposed REST endpoints are documented in each service module under src/services/.
  */
-const rawBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '/api';
-export const API_BASE_URL = rawBase.replace(/\/$/, '');
+export function resolveApiBaseUrl(rawValue = '') {
+  const trimmed = String(rawValue || '').trim();
+  if (!trimmed) return '/api';
+
+  // If a domain was configured without protocol (e.g. my-api.onrender.com), default to https://
+  const withScheme =
+    !trimmed.startsWith('/') && !/^https?:\/\//i.test(trimmed)
+      ? `https://${trimmed}`
+      : trimmed;
+
+  const withoutTrailingSlash = withScheme.replace(/\/+$/, '');
+  if (withoutTrailingSlash.startsWith('/')) {
+    return withoutTrailingSlash;
+  }
+
+  try {
+    const parsed = new URL(withoutTrailingSlash);
+    if (!parsed.pathname || parsed.pathname === '/') {
+      parsed.pathname = '/api';
+    }
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    return withoutTrailingSlash;
+  }
+}
+
+const rawBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '';
+export const API_BASE_URL = resolveApiBaseUrl(rawBase);
 
 let unauthorizedHandler = null;
 
@@ -45,13 +71,15 @@ apiClient.interceptors.response.use(
     if (status === 401 && unauthorizedHandler && !url.includes('/auth/')) {
       unauthorizedHandler();
     }
-    const message =
-      error.response?.data?.error ||
-      error.response?.data?.detail ||
-      error.response?.data?.message ||
-      (error.code === 'ECONNABORTED' || !error.response
-        ? 'Unable to reach the backend server. Please verify the service is running and check your network.'
-        : `Request failed (${status})`);
+    const isStatic405 = status === 405 && !API_BASE_URL.startsWith('http');
+    const message = isStatic405
+      ? 'Production API URL is not configured (HTTP 405 from static hosting). Set VITE_API_BASE_URL to your deployed backend /api URL in Vercel and redeploy.'
+      : error.response?.data?.error ||
+        error.response?.data?.detail ||
+        error.response?.data?.message ||
+        (error.code === 'ECONNABORTED' || !error.response
+          ? 'Unable to reach the backend server. Please verify the service is running and check your network.'
+          : `Request failed (${status})`);
     const normalized = new Error(message);
     normalized.status = status;
     normalized.isNetworkError = !error.response;

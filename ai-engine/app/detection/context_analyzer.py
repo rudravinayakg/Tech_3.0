@@ -14,12 +14,12 @@ _DIRECT_COERCION_RE = re.compile(
 
 # Negated financial/credential instructions or Hinglish protective advice
 _NEGATED_DEMAND_RE = re.compile(
-    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid)\s+(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose)\b.{0,45}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details|police|officers?|people)\b|\b(?:did\s+not|didn'?t|never)\s+(?:ask\s+for|demand|request|take)\s+(?:any\s+)?(?:money|funds|otp|pin|password|cvv|credentials)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana)\b)",
+    r"(?:\b(?:do\s*not|don'?t|never|not\s+to|refuse\s+to|avoid|reject)\s+(?:any\s+|an\s+|unverified\s+)?(?:to\s+)?(?:transfer|send|pay|deposit|wire|share|give|tell|provide|enter|disclose|scan|approve|accept|install)\b.{0,55}\b(?:money|funds|amount|fine|fee|otp|pin|atm\s*pin|upi\s*pin|password|cvv|credentials|details|police|officers?|people|qr\s*code|collect\s*requests?|anydesk|teamviewer|quicksupport)\b|\bdid\s+it\s+ask\s+for\s+any\s+otp.{0,35}anydesk\b|\b(?:did\s+not|didn'?t|never)\s+(?:ask\s+for|demand|request|take|need)\s+(?:any\s+)?(?:money|funds|otp|pin|password|cvv|credentials|fees?)\b|\b(?:paise\s+bhejo\s+nahi|paise\s+mat\s+bhejo|otp\s+mat\s+batana|otp\s+ya\s+upi\s+pin\s+mat\s+batana|collect\s+request.{0,25}accept\s+madbedi|otp\s+athva\s+upi\s+pin\s+yaargu\s+helbedi)\b|ओटीपी\s+या\s+(?:बैंक\s+)?पिन\s+न\s+बताएं)",
     re.IGNORECASE,
 )
 
 _PROTECTIVE_ADVICE_RE = re.compile(
-    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|if\s+(?:a\s+caller|someone|anyone)\s+threatens.{0,60}\b(?:hang\s+up|dial\s+1930|report|verify\s+independently)|contact\s+your\s+bank\s+using\s+its\s+official\s+number|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm|call\s+karke\s+confirm\s+karo)\b",
+    r"\b(?:hang\s+up\b.{0,25}\bif\s+(?:someone|anyone)\s+(?:threatens|asks)|if\s+(?:a\s+caller|someone|anyone)\s+threatens.{0,60}\b(?:hang\s+up|dial\s+1930|report|verify\s+independently)|contact\s+your\s+bank\s+using\s+its\s+official\s+number|never\s+pay\s+any\s+fine|disconnect\s+the\s+call\s+and\s+contact\s+your\s+bank|pehle\s+bank\s+se\s+confirm|call\s+karke\s+confirm\s+karo|turant\s+phone\s+kaat\s+dena|call\s+cut\s+madi\s+family|1930\s+par\s+call\s+karo|helpline\s+1930|cybercrime\.gov\.in)\b",
     re.IGNORECASE,
 )
 
@@ -37,13 +37,13 @@ _BENIGN_OTP_RE = re.compile(
 
 # Benign personal transfers to or from known family/friends
 _BENIGN_PERSONAL_TRANSFER_RE = re.compile(
-    r"(?:\b(?:i\s+(?:will|am\s+going\s+to|'ll)\s+(?:transfer|send|pay)|i\s+am\s+(?:transferring|sending|paying)|i\s+(?:transferred|sent|paid))\b.{0,45}\bto\s+my\s+(?:friend|sister|brother|mother|father|mom|dad|parents|wife|husband|son|daughter|uncle|aunt|cousin|landlord)\b|\bmy\s+(?:father|mother|brother|sister|friend|uncle|parents)\s+(?:transferred|sent|paid)\s+(?:money|₹?\d[\d,]*|rs\.?\s*\d[\d,]*)\s+to\s+my\s+(?:bank\s+)?account\b|\bpaid\s+₹?\d[\d,]*\s+to\s+her\s+landlord\b)",
+    r"(?:\b(?:i\s+(?:will|am\s+going\s+to|'ll)\s+(?:transfer|send|pay)|i\s+am\s+(?:transferring|sending|paying)|i\s+(?:transferred|sent|paid))\b.{0,45}\bto\s+my\s+(?:friend|sister|brother|mother|father|mom|dad|parents|wife|husband|son|daughter|uncle|aunt|cousin|landlord)\b|\b(?:can\s+you\s+)?send\s+me\s+(?:₹?\d[\d,]*|rs\.?\s*\d[\d,]*)\s+on\s+upi.{0,45}\b(?:pharmacy\s+medicines|groceries|dinner|lunch|rent)\b|\breceived\s+your\s+cheque\s+deposit\s+of\s+(?:₹?\d[\d,]*|rs\.?\s*\d[\d,]*)\b|\bmy\s+(?:father|mother|brother|sister|friend|uncle|parents)\s+(?:transferred|sent|paid)\s+(?:money|₹?\d[\d,]*|rs\.?\s*\d[\d,]*)\s+to\s+my\s+(?:bank\s+)?account\b|\bpaid\s+₹?\d[\d,]*\s+to\s+her\s+landlord\b)",
     re.IGNORECASE,
 )
 
 # Quoted / second-hand narrative about what happened to someone else
 _QUOTED_SPEECH_RE = re.compile(
-    r"(?:\b(?:my\s+(?:friend|colleague|neighbour|neighbor|uncle|father|brother)\s+(?:told\s+me|called\s+me)|called\s+me.{0,20}\bsaying|caller\s+told\s+(?:him|her|them)|told\s+me\s+(?:that\s+)?(?:someone|the\s+caller)|someone\s+(?:texted\s+him|forwarded\s+me).{0,30}\b(?:saying|claiming)|received\s+a\s+(?:call|message|text)\s+(?:saying|claiming)|victim\s+shared\s+that|fraudster\s+wrote|when\s+my\s+(?:uncle|father|friend)\s+answered|quoted)\b|\b(?:the\s+caller|he|she|they)\s+said\s*[,:]|\bis\s+this\s+(?:a\s+scam|fake)\s*\?)",
+    r"(?:\b(?:my\s+(?:friend|colleague|neighbour|neighbor|uncle|father|brother)\s+(?:told\s+me|called\s+me|received\s+a\s+call)|called\s+me.{0,20}\bsaying|caller\s+told\s+(?:him|her|them)|told\s+me\s+(?:that\s+)?(?:someone|the\s+caller)|someone\s+(?:texted\s+him|forwarded\s+me).{0,30}\b(?:saying|claiming)|received\s+a\s+(?:call|message|text)\s+(?:saying|claiming)|victim\s+shared\s+that|fraudster\s+wrote|when\s+my\s+(?:uncle|father|friend)\s+answered|quoted)\b|\b(?:the\s+(?:caller|scammer|fraudster)|he|she|they)\s+(?:said|shouted|threatened|demanded)\s*[,:'\"]|\bis\s+this\s+(?:a\s+scam|fake)\s*\?|\bshould\s+we\s+report\s+this\b)",
     re.IGNORECASE,
 )
 
@@ -67,7 +67,7 @@ _FICTIONAL_CONTEXT_RE = re.compile(
 
 # Educational / anti-scam awareness discussions
 _EDUCATIONAL_CONTEXT_RE = re.compile(
-    r"\b(?:digital\s+arrest\s+scams\s+use|beware\s+of|scammers\s+(?:often|may|will)|explained\s+how\s+scammers|studying\s+how\s+(?:fraudsters|scammers)|seminar|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|safety\s+(?:tip|awareness)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam)\b",
+    r"\b(?:digital\s+arrest\s+scams?\s+(?:use|rely|depend)|beware\s+of|scammers\s+(?:often|may|will)|explained\s+how\s+scammers|studying\s+how\s+(?:fraudsters|scammers)|seminar|real\s+officers\s+never|cyber\s+safety\s+workshops|cybercrime\s+awareness|cyber\s+awareness|security\s+(?:quiz|training|bulletin)|employee\s+handbook|phishing\s+simulation|safety\s+(?:tip|awareness|talk)|how\s+to\s+(?:spot|identify)|teaching\s+people\s+how\s+to\s+identify|awareness\s+(?:tip|guide|class)|example\s+of\s+(?:a\s+)?(?:[\w\s]{0,25})?scam|digital\s+arrest\s+(?:sab\s+fake|andre\s+fake)|never\s+ask\s+citizens|never\s+request\s+anydesk)\b",
     re.IGNORECASE,
 )
 
@@ -145,11 +145,11 @@ def analyze_context(text: str) -> Tuple[List[Dict], List[str]]:
             )
 
             for spec in THREAT_CATEGORIES:
-                if has_negated_demand and spec.category in ("financial_demand", "credential_otp_request", "urgency_intimidation"):
+                if has_negated_demand and spec.category in ("financial_demand", "credential_otp_request", "upi_payment_fraud", "urgency_intimidation"):
                     continue
                 if has_benign_otp and spec.category == "credential_otp_request":
                     continue
-                if has_benign_transfer and spec.category == "financial_demand":
+                if has_benign_transfer and spec.category in ("financial_demand", "upi_payment_fraud"):
                     continue
 
                 sent_matches = extract_sentence_evidence(sentence, spec)

@@ -94,7 +94,7 @@ def compute_risk_assessment(
     # Compound coercion synergy bonus (e.g., Authority + Threat + Demand/Isolation)
     has_authority = bool(category_keys & {"police_govt_impersonation", "cbi_ed_authority_claim", "bank_verification_scam"})
     has_threat_or_urgency = bool(category_keys & {"arrest_imprisonment_threat", "psychological_coercion", "urgency_intimidation"})
-    has_demand_or_isolation = bool(category_keys & {"financial_demand", "credential_otp_request", "call_isolation_instruction", "social_isolation_instruction", "video_surveillance_coercion"})
+    has_demand_or_isolation = bool(category_keys & {"financial_demand", "credential_otp_request", "upi_payment_fraud", "call_isolation_instruction", "social_isolation_instruction", "video_surveillance_coercion"})
 
     synergy_bonus = 0
     if has_authority and has_threat_or_urgency:

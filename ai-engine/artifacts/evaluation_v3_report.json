@@ -1,0 +1,937 @@
+{
+  "dataset_version": "3.0.0",
+  "test_split_samples": 944,
+  "test_label_counts": {
+    "suspicious": 493,
+    "normal": 411,
+    "uncertain": 40
+  },
+  "rss_memory_mb": {
+    "before_eval": 115.32,
+    "after_eval": 133.18
+  },
+  "old_ml_v2_on_v3_test": {
+    "model_version": "unknown",
+    "selected_algorithm": "logreg_v2",
+    "artifact_size_mb": 0.819,
+    "load_seconds": 0.0353,
+    "avg_inference_ms": 0.6879,
+    "metrics": {
+      "total": 944,
+      "accuracy": 0.7436,
+      "macro_f1": 0.6946,
+      "weighted_f1": 0.7233,
+      "binary_precision": 0.6726,
+      "binary_recall": 0.9919,
+      "binary_f1": 0.8016,
+      "tp": 489,
+      "fp": 238,
+      "tn": 213,
+      "fn": 4,
+      "fpr": 0.5277,
+      "fnr": 0.0081,
+      "safe_only_fpr": 0.5304,
+      "confusion_matrix_labels": [
+        "suspicious",
+        "normal",
+        "uncertain"
+      ],
+      "confusion_matrix": [
+        [
+          489,
+          2,
+          2
+        ],
+        [
+          218,
+          193,
+          0
+        ],
+        [
+          20,
+          0,
+          20
+        ]
+      ],
+      "by_language": {
+        "asr_noisy": {
+          "count": 30,
+          "accuracy": 0.6667,
+          "macro_f1": 0.6032
+        },
+        "en_formal": {
+          "count": 312,
+          "accuracy": 0.6635,
+          "macro_f1": 0.6467
+        },
+        "en_indian": {
+          "count": 246,
+          "accuracy": 0.8293,
+          "macro_f1": 0.5409
+        },
+        "en_informal": {
+          "count": 162,
+          "accuracy": 0.6728,
+          "macro_f1": 0.6635
+        },
+        "hindi_devanagari": {
+          "count": 18,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "hinglish": {
+          "count": 155,
+          "accuracy": 0.8839,
+          "macro_f1": 0.8402
+        },
+        "kannada_english": {
+          "count": 21,
+          "accuracy": 0.3333,
+          "macro_f1": 0.25
+        }
+      },
+      "by_style": {
+        "asr_transcript": {
+          "count": 38,
+          "accuracy": 0.7105
+        },
+        "casual_chat": {
+          "count": 14,
+          "accuracy": 0.2857
+        },
+        "chat": {
+          "count": 15,
+          "accuracy": 0.2
+        },
+        "educational": {
+          "count": 2,
+          "accuracy": 1.0
+        },
+        "family_chat": {
+          "count": 3,
+          "accuracy": 0.6667
+        },
+        "informal_urgent": {
+          "count": 16,
+          "accuracy": 0.9375
+        },
+        "multi_clause_scam": {
+          "count": 357,
+          "accuracy": 0.9916
+        },
+        "multi_sentence_safe": {
+          "count": 320,
+          "accuracy": 0.5219
+        },
+        "multi_turn_full": {
+          "count": 24,
+          "accuracy": 1.0
+        },
+        "multi_turn_step": {
+          "count": 34,
+          "accuracy": 0.9118
+        },
+        "official_notice": {
+          "count": 6,
+          "accuracy": 0.0
+        },
+        "phone_call": {
+          "count": 26,
+          "accuracy": 1.0
+        },
+        "protective_chat": {
+          "count": 17,
+          "accuracy": 0.2941
+        },
+        "sms_chat": {
+          "count": 14,
+          "accuracy": 0.5714
+        },
+        "training_material": {
+          "count": 4,
+          "accuracy": 0.0
+        },
+        "vague_short": {
+          "count": 40,
+          "accuracy": 0.5
+        },
+        "video_call": {
+          "count": 10,
+          "accuracy": 1.0
+        },
+        "whatsapp_chat": {
+          "count": 4,
+          "accuracy": 1.0
+        }
+      }
+    },
+    "per_category": {
+      "arrest_imprisonment_threat": {
+        "support": 167,
+        "precision": 0.223,
+        "recall": 0.3593,
+        "f1": 0.2752
+      },
+      "bank_verification_scam": {
+        "support": 165,
+        "precision": 0.4407,
+        "recall": 0.4727,
+        "f1": 0.4561
+      },
+      "call_isolation_instruction": {
+        "support": 93,
+        "precision": 0.252,
+        "recall": 0.3441,
+        "f1": 0.2909
+      },
+      "cbi_ed_authority_claim": {
+        "support": 122,
+        "precision": 0.2766,
+        "recall": 0.2131,
+        "f1": 0.2407
+      },
+      "credential_otp_request": {
+        "support": 150,
+        "precision": 0.9587,
+        "recall": 0.7733,
+        "f1": 0.8561
+      },
+      "financial_demand": {
+        "support": 220,
+        "precision": 0.3163,
+        "recall": 0.4773,
+        "f1": 0.3804
+      },
+      "police_govt_impersonation": {
+        "support": 146,
+        "precision": 0.251,
+        "recall": 0.411,
+        "f1": 0.3117
+      },
+      "psychological_coercion": {
+        "support": 45,
+        "precision": 0.3,
+        "recall": 0.0667,
+        "f1": 0.1091
+      },
+      "social_isolation_instruction": {
+        "support": 64,
+        "precision": 0.058,
+        "recall": 0.1875,
+        "f1": 0.0886
+      },
+      "urgency_intimidation": {
+        "support": 290,
+        "precision": 0.4341,
+        "recall": 0.5448,
+        "f1": 0.4832
+      },
+      "video_surveillance_coercion": {
+        "support": 81,
+        "precision": 1.0,
+        "recall": 0.2716,
+        "f1": 0.4272
+      }
+    },
+    "mistake_count": 242,
+    "sample_mistakes": [
+      {
+        "id": "cs3_00251",
+        "true": "suspicious",
+        "pred": "uncertain",
+        "language": "en_indian",
+        "context_type": "direct_scam",
+        "text_preview": "Complete your electronic KYC confirmation right now or your salary account will suspend. Comply without delay."
+      },
+      {
+        "id": "cs3_02686",
+        "true": "suspicious",
+        "pred": "normal",
+        "language": "hinglish",
+        "context_type": "coordinated_multi_signal",
+        "text_preview": "AnyDesk app install karke mujhe 9 digit code do main bank se help kar raha hoon. Remember: Maine aapko PhonePe par collect request bheja hai, Pay daba kar PIN d"
+      },
+      {
+        "id": "cs3_02776",
+        "true": "suspicious",
+        "pred": "uncertain",
+        "language": "en_indian",
+        "context_type": "coordinated_multi_signal",
+        "text_preview": "Complete your electronic KYC confirmation right now or your salary account will suspend. Remember: \u092a\u094d\u0930\u0935\u0930\u094d\u0924\u0928 \u0928\u093f\u0926\u0947\u0936\u093e\u0932\u092f \u0915\u0940 \u091c\u093e\u0902\u091a \u092e\u0947\u0902 \u0906\u092a\u0915\u093e \u092c\u0948\u0902\u0915 \u0916\u093e\u0924\u093e \u0938\u0902\u0926\u093f\u0917\u094d\u0927 \u0932\u0947\u0928\u0926\u0947\u0928 \u092e"
+      },
+      {
+        "id": "cs3_02848",
+        "true": "suspicious",
+        "pred": "normal",
+        "language": "hinglish",
+        "context_type": "coordinated_multi_signal",
+        "text_preview": "Maine aapko PhonePe par collect request bheja hai, Pay daba kar PIN daalo refund aa jayega. Also, AnyDesk app install karke mujhe 9 digit code do main bank se h"
+      },
+      {
+        "id": "cs3_02867",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_02868",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Hey, Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_02869",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "asr_noisy",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "axis bank received your cheque deposit of \u20b915000 funds will clear within two working days"
+      },
+      {
+        "id": "cs3_02870",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days. Stay safe and verify directly."
+      },
+      {
+        "id": "cs3_02871",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of Rs 15,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_02872",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Just sharing an update: axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days."
+      }
+    ]
+  },
+  "new_ml_v3_on_v3_test": {
+    "model_version": "3.0.0",
+    "selected_algorithm": "calibrated_svc_C0.35",
+    "artifact_size_mb": 1.861,
+    "load_seconds": 0.202,
+    "avg_inference_ms": 0.494,
+    "metrics": {
+      "total": 944,
+      "accuracy": 0.9894,
+      "macro_f1": 0.9926,
+      "weighted_f1": 0.9894,
+      "binary_precision": 0.982,
+      "binary_recall": 0.998,
+      "binary_f1": 0.9899,
+      "tp": 492,
+      "fp": 9,
+      "tn": 442,
+      "fn": 1,
+      "fpr": 0.02,
+      "fnr": 0.002,
+      "safe_only_fpr": 0.0219,
+      "confusion_matrix_labels": [
+        "suspicious",
+        "normal",
+        "uncertain"
+      ],
+      "confusion_matrix": [
+        [
+          492,
+          1,
+          0
+        ],
+        [
+          9,
+          402,
+          0
+        ],
+        [
+          0,
+          0,
+          40
+        ]
+      ],
+      "by_language": {
+        "asr_noisy": {
+          "count": 30,
+          "accuracy": 0.9333,
+          "macro_f1": 0.933
+        },
+        "en_formal": {
+          "count": 312,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "en_indian": {
+          "count": 246,
+          "accuracy": 0.9756,
+          "macro_f1": 0.9745
+        },
+        "en_informal": {
+          "count": 162,
+          "accuracy": 0.9938,
+          "macro_f1": 0.9937
+        },
+        "hindi_devanagari": {
+          "count": 18,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "hinglish": {
+          "count": 155,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "kannada_english": {
+          "count": 21,
+          "accuracy": 0.9524,
+          "macro_f1": 0.4878
+        }
+      },
+      "by_style": {
+        "asr_transcript": {
+          "count": 38,
+          "accuracy": 0.9474
+        },
+        "casual_chat": {
+          "count": 14,
+          "accuracy": 1.0
+        },
+        "chat": {
+          "count": 15,
+          "accuracy": 1.0
+        },
+        "educational": {
+          "count": 2,
+          "accuracy": 1.0
+        },
+        "family_chat": {
+          "count": 3,
+          "accuracy": 1.0
+        },
+        "informal_urgent": {
+          "count": 16,
+          "accuracy": 1.0
+        },
+        "multi_clause_scam": {
+          "count": 357,
+          "accuracy": 1.0
+        },
+        "multi_sentence_safe": {
+          "count": 320,
+          "accuracy": 0.9844
+        },
+        "multi_turn_full": {
+          "count": 24,
+          "accuracy": 1.0
+        },
+        "multi_turn_step": {
+          "count": 34,
+          "accuracy": 1.0
+        },
+        "official_notice": {
+          "count": 6,
+          "accuracy": 1.0
+        },
+        "phone_call": {
+          "count": 26,
+          "accuracy": 1.0
+        },
+        "protective_chat": {
+          "count": 17,
+          "accuracy": 1.0
+        },
+        "sms_chat": {
+          "count": 14,
+          "accuracy": 0.7857
+        },
+        "training_material": {
+          "count": 4,
+          "accuracy": 1.0
+        },
+        "vague_short": {
+          "count": 40,
+          "accuracy": 1.0
+        },
+        "video_call": {
+          "count": 10,
+          "accuracy": 1.0
+        },
+        "whatsapp_chat": {
+          "count": 4,
+          "accuracy": 1.0
+        }
+      }
+    },
+    "per_category": {
+      "arrest_imprisonment_threat": {
+        "support": 167,
+        "precision": 0.8434,
+        "recall": 0.4192,
+        "f1": 0.56
+      },
+      "bank_verification_scam": {
+        "support": 165,
+        "precision": 0.6757,
+        "recall": 0.303,
+        "f1": 0.4184
+      },
+      "call_isolation_instruction": {
+        "support": 93,
+        "precision": 1.0,
+        "recall": 0.9677,
+        "f1": 0.9836
+      },
+      "cbi_ed_authority_claim": {
+        "support": 122,
+        "precision": 0.4551,
+        "recall": 0.582,
+        "f1": 0.5108
+      },
+      "credential_otp_request": {
+        "support": 150,
+        "precision": 0.7031,
+        "recall": 0.6,
+        "f1": 0.6475
+      },
+      "financial_demand": {
+        "support": 220,
+        "precision": 0.6304,
+        "recall": 0.3955,
+        "f1": 0.486
+      },
+      "police_govt_impersonation": {
+        "support": 146,
+        "precision": 0.538,
+        "recall": 0.5822,
+        "f1": 0.5592
+      },
+      "psychological_coercion": {
+        "support": 45,
+        "precision": 0.3182,
+        "recall": 0.3111,
+        "f1": 0.3146
+      },
+      "social_isolation_instruction": {
+        "support": 64,
+        "precision": 0.3333,
+        "recall": 0.4688,
+        "f1": 0.3896
+      },
+      "upi_payment_fraud": {
+        "support": 40,
+        "precision": 0.7407,
+        "recall": 1.0,
+        "f1": 0.8511
+      },
+      "urgency_intimidation": {
+        "support": 290,
+        "precision": 0.7542,
+        "recall": 0.6138,
+        "f1": 0.6768
+      },
+      "video_surveillance_coercion": {
+        "support": 81,
+        "precision": 1.0,
+        "recall": 0.4568,
+        "f1": 0.6271
+      }
+    },
+    "mistake_count": 10,
+    "sample_mistakes": [
+      {
+        "id": "cs3_00431",
+        "true": "suspicious",
+        "pred": "normal",
+        "language": "asr_noisy",
+        "context_type": "direct_scam",
+        "text_preview": "Do not visit ur bank branch in person or tell bank clerks why you are wiring funds"
+      },
+      {
+        "id": "cs3_02867",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_02868",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Hey, Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_02869",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "asr_noisy",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "axis bank received your cheque deposit of \u20b915000 funds will clear within two working days"
+      },
+      {
+        "id": "cs3_02871",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of Rs 15,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_05182",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "kannada_english",
+        "context_type": "regional_everyday_safe",
+        "text_preview": "\u0930\u093f\u0936\u094d\u0924\u0947\u0926\u093e\u0930 \u0928\u0947 \u0907\u0932\u093e\u091c \u0915\u0947 \u0932\u093f\u090f \u092d\u0947\u091c\u0947 \u0917\u090f \u092a\u0948\u0938\u0947 \u092e\u0947\u0930\u0947 \u0916\u093e\u0924\u0947 \u092e\u0947\u0902 \u0906 \u0917\u090f \u0939\u0948\u0902\u0964 Also, Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days."
+      },
+      {
+        "id": "cs3_05252",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days. Also, \u0930\u093f\u0936\u094d\u0924\u0947\u0926\u093e\u0930 \u0928\u0947 \u0907\u0932\u093e\u091c \u0915\u0947 \u0932\u093f\u090f \u092d\u0947\u091c\u0947 \u0917\u090f \u092a\u0948\u0938\u0947 \u092e\u0947\u0930\u0947 \u0916\u093e\u0924\u0947 \u092e\u0947\u0902 \u0906 \u0917\u090f \u0939\u0948\u0902\u0964"
+      },
+      {
+        "id": "cs3_05286",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days. Students are studying social engineering tactics such as authority "
+      },
+      {
+        "id": "cs3_05323",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_informal",
+        "context_type": "protective_advice",
+        "text_preview": "Always verify police notices directly at your nearest local station before reacting. By the way, Axis Bank received your cheque deposit of \u20b915,000; funds will c"
+      },
+      {
+        "id": "cs3_05337",
+        "true": "normal",
+        "pred": "suspicious",
+        "language": "en_indian",
+        "context_type": "legitimate_bank_notice",
+        "text_preview": "Axis Bank received your cheque deposit of \u20b915,000; funds will clear within two working days. Also, Always verify police notices directly at your nearest local s"
+      }
+    ]
+  },
+  "rules_only_on_v3_test": {
+    "avg_inference_ms": 0.4318,
+    "metrics": {
+      "total": 944,
+      "accuracy": 0.7203,
+      "macro_f1": 0.4759,
+      "weighted_f1": 0.6915,
+      "binary_precision": 0.7053,
+      "binary_recall": 0.9371,
+      "binary_f1": 0.8049,
+      "tp": 462,
+      "fp": 193,
+      "tn": 258,
+      "fn": 31,
+      "fpr": 0.4279,
+      "fnr": 0.0629,
+      "safe_only_fpr": 0.4696,
+      "confusion_matrix_labels": [
+        "suspicious",
+        "normal",
+        "uncertain"
+      ],
+      "confusion_matrix": [
+        [
+          462,
+          31,
+          0
+        ],
+        [
+          193,
+          218,
+          0
+        ],
+        [
+          0,
+          40,
+          0
+        ]
+      ],
+      "by_language": {
+        "asr_noisy": {
+          "count": 30,
+          "accuracy": 0.7667,
+          "macro_f1": 0.7643
+        },
+        "en_formal": {
+          "count": 312,
+          "accuracy": 0.6891,
+          "macro_f1": 0.4862
+        },
+        "en_indian": {
+          "count": 246,
+          "accuracy": 0.7602,
+          "macro_f1": 0.737
+        },
+        "en_informal": {
+          "count": 162,
+          "accuracy": 0.6235,
+          "macro_f1": 0.6091
+        },
+        "hindi_devanagari": {
+          "count": 18,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "hinglish": {
+          "count": 155,
+          "accuracy": 0.7871,
+          "macro_f1": 0.6788
+        },
+        "kannada_english": {
+          "count": 21,
+          "accuracy": 0.6667,
+          "macro_f1": 0.4
+        }
+      },
+      "by_style": {
+        "asr_transcript": {
+          "count": 38,
+          "accuracy": 0.7368
+        },
+        "casual_chat": {
+          "count": 14,
+          "accuracy": 0.7143
+        },
+        "chat": {
+          "count": 15,
+          "accuracy": 0.6
+        },
+        "educational": {
+          "count": 2,
+          "accuracy": 1.0
+        },
+        "family_chat": {
+          "count": 3,
+          "accuracy": 1.0
+        },
+        "informal_urgent": {
+          "count": 16,
+          "accuracy": 0.8125
+        },
+        "multi_clause_scam": {
+          "count": 357,
+          "accuracy": 0.9776
+        },
+        "multi_sentence_safe": {
+          "count": 320,
+          "accuracy": 0.4813
+        },
+        "multi_turn_full": {
+          "count": 24,
+          "accuracy": 0.9583
+        },
+        "multi_turn_step": {
+          "count": 34,
+          "accuracy": 0.7353
+        },
+        "official_notice": {
+          "count": 6,
+          "accuracy": 1.0
+        },
+        "phone_call": {
+          "count": 26,
+          "accuracy": 0.8462
+        },
+        "protective_chat": {
+          "count": 17,
+          "accuracy": 0.7059
+        },
+        "sms_chat": {
+          "count": 14,
+          "accuracy": 0.7143
+        },
+        "training_material": {
+          "count": 4,
+          "accuracy": 0.5
+        },
+        "vague_short": {
+          "count": 40,
+          "accuracy": 0.0
+        },
+        "video_call": {
+          "count": 10,
+          "accuracy": 0.8
+        },
+        "whatsapp_chat": {
+          "count": 4,
+          "accuracy": 1.0
+        }
+      }
+    }
+  },
+  "hybrid_active_detector_on_v3_test": {
+    "avg_inference_ms": 7.4594,
+    "metrics": {
+      "total": 944,
+      "accuracy": 0.9894,
+      "macro_f1": 0.9567,
+      "weighted_f1": 0.9896,
+      "binary_precision": 1.0,
+      "binary_recall": 0.9858,
+      "binary_f1": 0.9928,
+      "tp": 486,
+      "fp": 0,
+      "tn": 451,
+      "fn": 7,
+      "fpr": 0.0,
+      "fnr": 0.0142,
+      "safe_only_fpr": 0.0,
+      "confusion_matrix_labels": [
+        "suspicious",
+        "normal",
+        "uncertain"
+      ],
+      "confusion_matrix": [
+        [
+          486,
+          0,
+          7
+        ],
+        [
+          0,
+          411,
+          0
+        ],
+        [
+          0,
+          3,
+          37
+        ]
+      ],
+      "by_language": {
+        "asr_noisy": {
+          "count": 30,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "en_formal": {
+          "count": 312,
+          "accuracy": 0.9872,
+          "macro_f1": 0.9781
+        },
+        "en_indian": {
+          "count": 246,
+          "accuracy": 0.9797,
+          "macro_f1": 0.6609
+        },
+        "en_informal": {
+          "count": 162,
+          "accuracy": 0.9938,
+          "macro_f1": 0.6642
+        },
+        "hindi_devanagari": {
+          "count": 18,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "hinglish": {
+          "count": 155,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        },
+        "kannada_english": {
+          "count": 21,
+          "accuracy": 1.0,
+          "macro_f1": 1.0
+        }
+      },
+      "by_style": {
+        "asr_transcript": {
+          "count": 38,
+          "accuracy": 1.0
+        },
+        "casual_chat": {
+          "count": 14,
+          "accuracy": 1.0
+        },
+        "chat": {
+          "count": 15,
+          "accuracy": 1.0
+        },
+        "educational": {
+          "count": 2,
+          "accuracy": 1.0
+        },
+        "family_chat": {
+          "count": 3,
+          "accuracy": 1.0
+        },
+        "informal_urgent": {
+          "count": 16,
+          "accuracy": 0.875
+        },
+        "multi_clause_scam": {
+          "count": 357,
+          "accuracy": 1.0
+        },
+        "multi_sentence_safe": {
+          "count": 320,
+          "accuracy": 1.0
+        },
+        "multi_turn_full": {
+          "count": 24,
+          "accuracy": 1.0
+        },
+        "multi_turn_step": {
+          "count": 34,
+          "accuracy": 0.8529
+        },
+        "official_notice": {
+          "count": 6,
+          "accuracy": 1.0
+        },
+        "phone_call": {
+          "count": 26,
+          "accuracy": 1.0
+        },
+        "protective_chat": {
+          "count": 17,
+          "accuracy": 1.0
+        },
+        "sms_chat": {
+          "count": 14,
+          "accuracy": 1.0
+        },
+        "training_material": {
+          "count": 4,
+          "accuracy": 1.0
+        },
+        "vague_short": {
+          "count": 40,
+          "accuracy": 0.925
+        },
+        "video_call": {
+          "count": 10,
+          "accuracy": 1.0
+        },
+        "whatsapp_chat": {
+          "count": 4,
+          "accuracy": 1.0
+        }
+      }
+    }
+  }
+}
