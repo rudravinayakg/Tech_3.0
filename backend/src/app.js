@@ -78,13 +78,17 @@ export function createApp() {
   });
 
   app.get('/api/health', async (_req, res) => {
-    const dbConnected = isUsingMemoryDb() || mongoose.connection.readyState === 1;
+    const mongoConnected = mongoose.connection.readyState === 1;
+    const storageReady = isUsingMemoryDb() || mongoConnected;
     const ai = await checkAiHealth();
     res.json({
       status: 'ok',
       service: 'coercion-shield-backend',
+      environment: process.env.NODE_ENV || 'development',
+      timestamp: new Date().toISOString(),
       dbMode: isUsingMemoryDb() ? 'memory-fallback' : 'mongodb',
-      dbConnected,
+      dbConnected: mongoConnected,
+      storageReady,
       aiServiceReachable: ai.reachable,
       whisperAvailable: ai.whisperAvailable
     });

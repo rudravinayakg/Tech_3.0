@@ -38,8 +38,13 @@ jobs:
           VITE_DEMO_MODE: ${{ vars.VITE_API_BASE_URL == '' && 'true' || 'false' }}
         run: npm --prefix frontend run build
 
-      - name: Add SPA fallback
-        run: cp frontend/dist/index.html frontend/dist/404.html
+      - name: Add SPA fallback and direct route entrypoints
+        run: |
+          cp frontend/dist/index.html frontend/dist/404.html
+          for route in login register dashboard monitoring risk-detection spam-calls contacts reports about; do
+            mkdir -p "frontend/dist/$route"
+            cp frontend/dist/index.html "frontend/dist/$route/index.html"
+          done
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

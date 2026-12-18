@@ -46,6 +46,7 @@ function ProtectedLayout() {
         <main className="page-container">
           <Routes>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/monitoring" element={<Monitoring />} />
             <Route path="/risk-detection" element={<RiskDetection />} />
             <Route path="/spam-calls" element={<SpamCallHistory />} />
