@@ -1,4 +1,5 @@
 import apiClient from './api';
+import { runDemoRiskAnalysis } from './riskService';
 
 /**
  * Live Monitoring Service
@@ -41,6 +42,30 @@ export async function submitAudioForAnalysis(
   file,
   { sessionId, fallbackTranscript = '', faceContext = null } = {}
 ) {
+  const isOfflineDemoSession = localStorage.getItem('dacs_demo') === 'true';
+  if (isOfflineDemoSession) {
+    const cleanTranscript = String(fallbackTranscript || '').trim();
+    if (!cleanTranscript) {
+      const err = new Error(
+        'No live backend is connected in Demo Mode and no browser speech transcript was captured. Please speak clearly or paste text on the right.'
+      );
+      err.status = 422;
+      throw err;
+    }
+    const analysis = runDemoRiskAnalysis(cleanTranscript, faceContext);
+    return {
+      incidentId: `demo-inc-${Date.now()}`,
+      transcription: {
+        transcript: cleanTranscript,
+        language: 'en',
+        mode: 'browser_speech_demo',
+      },
+      analysis,
+      alert: null,
+      isDemo: true,
+    };
+  }
+
   const form = new FormData();
   form.append('audio', file);
   if (sessionId) form.append('sessionId', sessionId);
