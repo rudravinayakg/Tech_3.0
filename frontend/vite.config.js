@@ -14,7 +14,7 @@ const proxyConfig = {
 };
 
 export default defineConfig({
-  base: '/Tech_3.0/',
+  base: process.env.GITHUB_ACTIONS === 'true' ? '/Tech_3.0/' : (process.env.VITE_BASE_PATH || '/'),
   plugins: [react()],
   server: {
     host: true,

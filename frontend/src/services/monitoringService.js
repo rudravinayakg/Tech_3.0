@@ -83,6 +83,7 @@ export async function submitAudioForAnalysis(
     }
   }
 
+  // Never manually override multipart Content-Type; the browser adds the required boundary automatically.
   const { data } = await apiClient.post('/analysis/audio', form, {
     timeout: 60000,
   });

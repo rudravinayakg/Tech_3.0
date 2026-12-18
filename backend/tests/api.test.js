@@ -515,12 +515,15 @@ describe('Coercion Shield Backend REST API', () => {
 
     const { registerSocketHandlers } = await import('../src/sockets/socketHandler.js');
     const prevEnv = process.env.NODE_ENV;
+    const prevSecret = process.env.JWT_SECRET;
     process.env.NODE_ENV = 'production';
     process.env.JWT_SECRET = 'super-strong-production-test-secret-key';
     try {
       const sockEmitted = [];
       let disconnected = false;
       const mockIo = {
+        to: () => ({ emit: () => {} }),
+        emit: () => {},
         on: (evt, cb) => {
           if (evt === 'connection') {
             cb({
@@ -541,6 +544,11 @@ describe('Coercion Shield Backend REST API', () => {
       assert.equal(sockEmitted[0]?.payload?.code, 'UNAUTHORIZED');
     } finally {
       process.env.NODE_ENV = prevEnv;
+      if (prevSecret === undefined) {
+        delete process.env.JWT_SECRET;
+      } else {
+        process.env.JWT_SECRET = prevSecret;
+      }
     }
   });
 
@@ -569,5 +577,37 @@ describe('Coercion Shield Backend REST API', () => {
       body: JSON.stringify({ email: '' })
     });
     assert.equal(missingFields.status, 400);
+  });
+
+  it('Handles OPTIONS CORS preflight and POST /api/analysis/audio multipart upload cleanly', async () => {
+    const preflight = await fetch(`${baseUrl}/api/analysis/audio`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'http://localhost:5173',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'Content-Type,Authorization'
+      }
+    });
+    assert.ok(preflight.status === 204 || preflight.status === 200);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+
+    const form = new FormData();
+    const audioBlob = new Blob([Buffer.from('fake-audio-bytes')], { type: 'audio/webm' });
+    form.append('audio', audioBlob, 'mic-session.webm');
+    form.append(
+      'fallbackTranscript',
+      'I am calling from CBI. Transfer money immediately or you will be arrested. Do not tell anyone.'
+    );
+
+    const res = await fetch(`${baseUrl}/api/analysis/audio`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.ok(body.transcription?.transcript);
+    assert.ok(body.riskScore >= 70);
+    assert.equal(body.riskLevel, 'High');
   });
 });

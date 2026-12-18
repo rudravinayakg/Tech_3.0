@@ -159,13 +159,15 @@ export function registerSocketHandlers(io) {
 export function emitToUser(userId, eventName, payload) {
   if (!ioInstance) return;
   if (userId) {
-    ioInstance.to(`user:${userId}`).emit(eventName, payload);
-  } else {
+    if (typeof ioInstance.to === 'function') {
+      ioInstance.to(`user:${userId}`).emit(eventName, payload);
+    }
+  } else if (typeof ioInstance.emit === 'function') {
     ioInstance.emit(eventName, payload);
   }
 }
 
 export function emitToSession(sessionId, eventName, payload) {
-  if (!ioInstance || !sessionId) return;
+  if (!ioInstance || !sessionId || typeof ioInstance.to !== 'function') return;
   ioInstance.to(`session:${sessionId}`).emit(eventName, payload);
 }
